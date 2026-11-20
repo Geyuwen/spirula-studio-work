@@ -6718,10 +6718,27 @@ void GuiApp::draw_geometry_options() {
     }
 
     // ---- what it writes ----
+    // Forced off, not merely disabled: Depth Pro 2 has no normals, and leaving
+    // want_normal set would end the run with an empty normals/ and no error.
+    const bool can_normal = geometry_model_predicts_normals(_geometry.model);
+    const bool can_depth = geometry_model_predicts_depth(_geometry.model);
+    if (!can_normal) {
+        // Depth is all this checkpoint writes, so turning normals off has to
+        // turn depth on: both off means the step is skipped and writes nothing.
+        if (_geometry.want_normal) _geometry.want_normal = false;
+        if (!_geometry.want_depth) _geometry.want_depth = true;
+    }
+    ImGui::BeginDisabled(!can_normal);
     ui::Checkbox(dmsg::geom_write_normals, &_geometry.want_normal);
-    ImGui::SameLine();
-    ui::Checkbox(dmsg::geom_write_depth, &_geometry.want_depth);
-    ui::help_on_hover(gmsg::opt_depth);
+    ImGui::EndDisabled();
+    if (can_depth) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!can_depth);
+        ui::Checkbox(dmsg::geom_write_depth, &_geometry.want_depth);
+        ImGui::EndDisabled();
+        ui::help_on_hover(gmsg::opt_depth);
+    }
+    if (!can_normal) ui::TextDisabledWrapped(dmsg::geom_model_depthpro2_no_normals);
     if (!_geometry.want_normal && !_geometry.want_depth)
         ui::TextColoredWrapped(kWarn, dmsg::geom_nothing_to_write);
 

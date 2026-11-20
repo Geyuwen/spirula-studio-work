@@ -13,6 +13,7 @@
 #ifdef SS_TOOL_GEOMETRY
 #include "app/GeometryModel.h"
 #include "marigold/model/Fetch.h"
+#include "depthpro2/model/Fetch.h"
 #include "metric3d/model/Fetch.h"
 #include "moge/model/Fetch.h"
 #include "nn/Device.h"
@@ -51,6 +52,11 @@ constexpr uint64_t kMogeLBytes = 1324265014ull;
 constexpr uint64_t kMoge3LBytes = 1481333394ull;
 // Streamed, never stored: the files on disk come to 11 GB.
 constexpr uint64_t kMarigoldBytes = 44844605868ull;
+// Two files each: model.safetensors and the config.json beside it.
+constexpr uint64_t kDepthPro2SBytes = 97264508ull + 268ull;
+constexpr uint64_t kDepthPro2BBytes = 386076596ull + 269ull;
+constexpr uint64_t kDepthPro2LBytes = 1335873268ull + 318ull;
+constexpr uint64_t kDepthPro2HBytes = 3488493012ull + 338ull;
 
 std::string trim_right(const std::string& s) {
     size_t n = s.size();
@@ -76,6 +82,14 @@ const std::vector<GeometryModel>& geometry_models() {
          &dmsg::geom_model_large_blurb, kLargeBytes},
         {"metric3d-vit-giant2", &dmsg::geom_model_giant,
          &dmsg::geom_model_giant_blurb, kGiantBytes},
+        {"depthpro2-s", &dmsg::geom_model_depthpro2_s,
+         &dmsg::geom_model_depthpro2_s_blurb, kDepthPro2SBytes},
+        {"depthpro2-b", &dmsg::geom_model_depthpro2_b,
+         &dmsg::geom_model_depthpro2_b_blurb, kDepthPro2BBytes},
+        {"depthpro2-l", &dmsg::geom_model_depthpro2_l,
+         &dmsg::geom_model_depthpro2_l_blurb, kDepthPro2LBytes},
+        {"depthpro2-h", &dmsg::geom_model_depthpro2_h,
+         &dmsg::geom_model_depthpro2_h_blurb, kDepthPro2HBytes},
         {"marigold-v2", &dmsg::geom_model_marigold, &dmsg::geom_model_marigold_blurb,
          kMarigoldBytes},
     };
@@ -128,6 +142,11 @@ std::vector<PendingDownload> geometry_model_downloads(const std::string& id) {
     } else if (const metric3d::ModelSource* src = metric3d::find_model_source(id)) {
         want(src->onnx);
         want(src->data);
+    } else if (const depthpro2::ModelSource* src = depthpro2::find_model_source(id)) {
+        // Two files: the config names the two block lists, and neither can be
+        // derived from the weights.
+        want(src->weights);
+        want(src->config);
     }
 #else
     (void)id;
@@ -138,7 +157,7 @@ std::vector<PendingDownload> geometry_model_downloads(const std::string& id) {
 bool geometry_model_cached(const std::string& id) {
 #ifdef SS_TOOL_GEOMETRY
     if (!moge::find_model_source(id) && !metric3d::find_model_source(id) &&
-        id != marigold::kModelId) {
+        !depthpro2::find_model_source(id) && id != marigold::kModelId) {
         std::error_code ec;
         return fs::is_regular_file(id, ec);   // a file the user pointed at
     }
@@ -147,6 +166,20 @@ bool geometry_model_cached(const std::string& id) {
     (void)id;
     return false;
 #endif
+}
+
+bool geometry_model_predicts_normals(const std::string& id) {
+#ifdef SS_TOOL_GEOMETRY
+    return depthpro2::find_model_source(id) == nullptr;
+#else
+    (void)id;
+    return true;
+#endif
+}
+
+bool geometry_model_predicts_depth(const std::string& id) {
+    (void)id;
+    return true;
 }
 
 GeometryDisk geometry_model_disk(const std::string& id) {

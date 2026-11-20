@@ -57,6 +57,12 @@ struct GeometryModel {
 const std::vector<GeometryModel>& geometry_models();
 bool geometry_model_cached(const std::string& id);
 
+// False for Depth Pro 2, which predicts depth and no normals: the panel has to
+// say so, because a run with both boxes ticked would finish with an empty
+// normals/ and no error.
+bool geometry_model_predicts_normals(const std::string& id);
+bool geometry_model_predicts_depth(const std::string& id);
+
 // What is left to fetch for `id`, in order; empty when it is all there or
 // `id` is a path the user pointed at. vit-giant2 is two files -- the reader
 // resolves the second one by name, so both land in the same directory.
