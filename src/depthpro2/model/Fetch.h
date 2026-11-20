@@ -45,4 +45,9 @@ ResolvedModel ensure_model(const ModelSource& src);
 // user-supplied path still opens weights under those terms.
 ResolvedModel resolve_model(const std::string& id_or_path);
 
+// True when `path` names weights rather than a preset id. The extension is the
+// only signal available before a file is opened, and it is the one thing that
+// separates this family from the ONNX exports beside it.
+bool is_weights_path(const std::string& path);
+
 }  // namespace depthpro2

@@ -114,7 +114,7 @@ int geometry_model_preflight(const std::string& id_or_path, bool depth, bool nor
         if (source->data.file) reserve_file(nn::cached_path(source->data));
         return metric3d::Predictor::sizeGranularity();
     }
-    if (const auto* source = depthpro2::find_model_source(id_or_path)) {
+    if (depthpro2::find_model_source(id_or_path) || depthpro2::is_weights_path(id_or_path)) {
         // Two files, because the config.json decides which blocks feed the
         // pyramid and cannot be derived from the weights.
         const depthpro2::ResolvedModel r = depthpro2::resolve_model(id_or_path);
@@ -232,7 +232,8 @@ void GeometryModel::load(const std::string& id_or_path, const std::string& selec
     impl_->is_depthpro2 = false;
     if (moge::find_model_source(id_or_path)) impl_->is_moge = true;
     else if (metric3d::find_model_source(id_or_path)) impl_->is_moge = false;
-    else if (depthpro2::find_model_source(id_or_path)) impl_->is_depthpro2 = true;
+    else if (depthpro2::find_model_source(id_or_path) || depthpro2::is_weights_path(id_or_path))
+        impl_->is_depthpro2 = true;
     else impl_->is_moge = file_is_moge(id_or_path);
 
     if (impl_->is_moge) impl_->moge.load(id_or_path);

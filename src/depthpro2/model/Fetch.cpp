@@ -97,4 +97,9 @@ ResolvedModel resolve_model(const std::string& id_or_path) {
     return r;
 }
 
+bool is_weights_path(const std::string& path) {
+    const fs::path p(path);
+    return p.extension() == ".safetensors";
+}
+
 }  // namespace depthpro2
