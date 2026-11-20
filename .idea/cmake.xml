@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="CMakeSharedSettings">
+    <configurations>
+      <!--
+        GENERATION_DIR reuses the tree build_develop.bash already made, so CLion
+        indexes and builds the same 2400+ targets instead of a fresh copy.
+
+        -DSS_BACKEND=vulkan is the load-bearing option. CLion's default profile
+        omits it, the project then falls back to cuda, and configure dies with
+        "No CMAKE_CUDA_COMPILER could be found" (cmake/SsBackendCuda.cmake:7);
+        that is exactly what the first attempt in cmake-build-debug/ hit.
+
+        -DSS_ENABLE_PATENTED=ON matches the vendored src/video decoders.
+
+        The profile is called "Debug" because CLion requires a build type, but
+        the label is cosmetic: cmake/SsOptions.cmake hardcodes O3 for every
+        target and never reads CMAKE_BUILD_TYPE (see its SPLAT_CXX_FLAGS block),
+        so this build is not slower than a release one.
+      -->
+      <configuration PROFILE_NAME="Debug"
+                     ENABLED="true"
+                     CONFIG_NAME="Debug"
+                     GENERATION_DIR="$PROJECT_DIR$/build_vulkan"
+                     GENERATION_OPTIONS="-DSS_BACKEND=vulkan -DSS_ENABLE_PATENTED=ON -DCMAKE_MAKE_PROGRAM=/usr/bin/ninja" />
+    </configurations>
+  </component>
+</project>

@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    The app itself. `spirula` with no arguments opens the GUI (src/app/Tools.h
+    dispatches on argv[1]; gui is the default). Needs DISPLAY or WAYLAND_DISPLAY.
+  -->
+  <configuration default="false" name="spirula (GUI)" type="CMakeRunConfiguration" factoryName="Application" PROGRAM_PARAMS="" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="spirula_studio" TARGET_NAME="spirula" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="spirula_studio" RUN_TARGET_NAME="spirula">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

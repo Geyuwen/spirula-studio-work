@@ -1,0 +1,19 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    Baseline training run on the local li-gs dataset: 3000 steps, no viewer,
+    step timing on. This is the A/B reference every optimisation branch should
+    be measured against, so it is kept identical deliberately.
+
+    SS_STEP_TIMING_LOG=1 prints the per-step breakdown every 100 steps
+    (src/app/TrainerCore.cpp:2165); SS_PROFILE=1 adds the VRAM/pool report.
+  -->
+  <configuration default="false" name="train 3dgs (li-gs, 3000 steps)" type="CMakeRunConfiguration" factoryName="Application" PROGRAM_PARAMS="train 3dgs --data /home/gyw/projects/li-gs/data --num-iterations 3000 --disable-viewer 1 --output-dir-prefix /tmp/clion_train" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="true" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="spirula_studio" TARGET_NAME="spirula" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="spirula_studio" RUN_TARGET_NAME="spirula">
+    <envs>
+      <env name="SS_STEP_TIMING_LOG" value="1" />
+      <env name="SS_PROFILE" value="1" />
+    </envs>
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

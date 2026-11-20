@@ -16,3 +16,7 @@ __pycache__/
 
 outputs/
 parity_refs/
+
+# CLion's own generation directories (the run configurations in .idea/ name
+# build_vulkan, so none of these should ever appear).
+cmake-build-*/

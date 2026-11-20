@@ -1,0 +1,23 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    Training with a real held-out split, so metrics.json is written at all.
+    Two flags are not optional here:
+
+    eval-mode interval : the default is "all", and TrainerSession::eval()
+                         returns immediately in that mode
+                         (src/app/TrainerCore.cpp:2360) without writing
+                         metrics.json or warning.
+    eval-lpips 0       : the LPIPS weights are not downloaded, so the default
+                         true aborts the run instead of scoring.
+
+    Same 119 held-out views as the brush A/B, i.e. every 10th sorted frame.
+  -->
+  <configuration default="false" name="train 3dgs + eval (li-gs, held-out)" type="CMakeRunConfiguration" factoryName="Application" PROGRAM_PARAMS="train 3dgs --data /home/gyw/projects/li-gs/data --num-iterations 1000 --disable-viewer 1 --eval-mode interval --eval-interval 10 --eval-lpips 0 --output-dir-prefix /tmp/clion_eval" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="true" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="spirula_studio" TARGET_NAME="spirula" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="spirula_studio" RUN_TARGET_NAME="spirula">
+    <envs>
+      <env name="SS_STEP_TIMING_LOG" value="1" />
+    </envs>
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

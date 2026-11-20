@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    SfM on the same dataset: extract, match, map, merge. Writes
+    /tmp/clion_sfm/sparse/0 in COLMAP format.
+
+    Note the mask convention: a masks/ directory beside images/ is picked up
+    automatically, and what a mask MEANS is decided by apply-loss-for-mask, not
+    by the mask itself.
+  -->
+  <configuration default="false" name="sfm auto (li-gs)" type="CMakeRunConfiguration" factoryName="Application" PROGRAM_PARAMS="sfm auto /home/gyw/projects/li-gs/data --quality medium --pairs prefilter -o /tmp/clion_sfm" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="true" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="spirula_studio" TARGET_NAME="spirula" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="spirula_studio" RUN_TARGET_NAME="spirula">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    Lists the Vulkan devices the inference layer can see, with the VRAM each
+    reports, and whether it meets the baseline (Vulkan 1.2 core +
+    bufferDeviceAddress + timelineSemaphore). First thing to run when the GPU is
+    not the one you expect.
+  -->
+  <configuration default="false" name="sam devices" type="CMakeRunConfiguration" factoryName="Application" PROGRAM_PARAMS="sam devices" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="true" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="spirula_studio" TARGET_NAME="spirula" CONFIG_NAME="Debug" RUN_TARGET_PROJECT_NAME="spirula_studio" RUN_TARGET_NAME="spirula">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>
