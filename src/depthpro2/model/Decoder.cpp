@@ -1,4 +1,4 @@
-// The DPT decoder and the inverse-depth head, against network/decoder.py.
+// The DPT decoder and the inverse-depth head, per the reference.
 //
 // Three details decide whether this matches: the coarsest fusion takes NO skip
 // (the reference never builds its resnet1, so asking for the tensor is an error

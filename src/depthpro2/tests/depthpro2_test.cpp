@@ -1,10 +1,9 @@
 // Depth Pro 2 forward pass, stage by stage against the reference's own numbers.
 //
-// Unlike moge_test this can hold the network to exact activations: the golden
-// dumps from Apple's encoder.py/decoder.py are small enough to regenerate on
-// demand, so a rope table with a transposition in it, a skip on the wrong side
-// of resnet2, or an upsample at the wrong scale -- each of which yields a
-// plausible depth map -- fail here instead.
+// Unlike moge_test this holds the network to numbers: the golden activations are
+// regenerated on demand by tools/depthpro2_golden.py, so a rope table with a
+// transposition in it, a skip on the wrong side of resnet2, or an upsample at
+// the wrong scale -- each of which yields a plausible depth map -- fail here.
 //
 //   ./build_vulkan/depthpro2_test --golden DIR --weights DIR
 
@@ -222,8 +221,8 @@ int main(int argc, char** argv) {
         else if (a == "--help" || a == "-h") {
             std::printf("usage: depthpro2_test [--golden DIR] [--weights DIR]\n\n"
                         "Compares the forward pass stage by stage against golden\n"
-                        "activations from Apple's own network/encoder.py and\n"
-                        "network/decoder.py. --weights is a directory holding\n"
+                        "activations from the reference, dumped by\n"
+                        "tools/depthpro2_golden.py. --weights is a directory holding\n"
                         "model.safetensors and config.json; --golden is where the\n"
                         ".bin dumps are.\n");
             return 0;

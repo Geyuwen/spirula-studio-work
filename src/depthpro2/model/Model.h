@@ -1,6 +1,6 @@
 #pragma once
 // The forward pass, split where the reference splits it: encode() is
-// network/encoder.py, decode() is network/decoder.py plus the head.
+// the reference encoder, decode() it plus the head.
 //
 // There is no computation graph -- an op runs when it is called and writes into
 // an arena tensor -- so planArenaBytes() has to bound the whole pass up front.

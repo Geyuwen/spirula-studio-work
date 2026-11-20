@@ -5,9 +5,9 @@ depth map out, with no PyTorch, no CoreML and no converter.
 
 Status: **the forward pass is ported and byte-compared against the reference.**
 `safetensors` weights are read directly (no torch pickle), the DINOv3 encoder
-and the DPT decoder are typed out against `network/encoder.py` and
-`network/decoder.py`, and `tests/depthpro2_test.cpp` holds every stage to
-golden tensors dumped from the reference implementation on the same input.
+and the DPT decoder are written out against the reference, and
+`tests/depthpro2_test.cpp` holds every stage to golden tensors dumped from that
+reference on the same input.
 
 It sits beside `src/metric3d/`, `src/moge/` and `src/marigold/`;
 `app/GeometryModel.h` is the seam that picks one, and `--model depthpro2-s`
@@ -189,4 +189,5 @@ a 8 GB card.
 `SS_DEPTHPRO2_DUMP=<dir>` writes one `.npy` per stage (`input`,
 `enc.embed`, `enc.rope`, `enc.block{..}`, `enc.tap{0..3}`, `reassemble{0..3}`,
 `decoder.out`, `inverse_depth`, `depth`) for comparison against
-`/tmp/dp2s/golden.py`'s output. The dump is off unless the variable is set.
+tools/depthpro2_golden.py's output. The dump stays off unless the
+variable is set.

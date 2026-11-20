@@ -58,7 +58,7 @@ struct Hparams {
 
     // ImageNet statistics over 0..1 values. Depth Pro 2's transform divides by
     // 255 and then normalizes with these; there are no buffer tensors for them,
-    // so they live in model.py as constants and are repeated here.
+    // so they are constants of the reference's model and repeated here.
     float image_mean[3] = {0.485f, 0.456f, 0.406f};
     float image_std[3] = {0.229f, 0.224f, 0.225f};
 

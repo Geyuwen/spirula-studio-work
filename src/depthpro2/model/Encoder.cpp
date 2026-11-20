@@ -1,4 +1,4 @@
-// The DINOv3 multi-view encoder, against network/encoder.py.
+// The DINOv3 multi-view encoder, against the reference implementation.
 //
 // Four places to get it wrong: LayerScale is a separate multiply (folding it
 // into the projection underflows, since a trained gamma reaches 1e-4); RoPE
