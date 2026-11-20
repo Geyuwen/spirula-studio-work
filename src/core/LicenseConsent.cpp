@@ -49,7 +49,11 @@ const Terms* const* builtin_terms(size_t& n) {
     static const Terms kBirefnet{
         family::kBirefnet, "MIT License (BiRefNet)",
         "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE", kBirefnetMit};
-    static const Terms* const kAll[] = {&kSam3, &kSam2, &kGdino, &kBirefnet};
+    static const Terms kDepthPro2{
+        family::kDepthPro2, "Apple Machine Learning Research Model License (Depth Pro 2)",
+        "https://github.com/apple-aiml-research/ml-depth-pro-2/blob/main/LICENSE_MODEL",
+        kDepthPro2AppleAmlr};
+    static const Terms* const kAll[] = {&kSam3, &kSam2, &kGdino, &kBirefnet, &kDepthPro2};
     n = sizeof kAll / sizeof kAll[0];
     return kAll;
 }

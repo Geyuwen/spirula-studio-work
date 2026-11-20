@@ -13,5 +13,6 @@ extern const char* const kDinov3License;     // Meta, "DINOv3 License", Last Upd
 extern const char* const kFlexGlueMit;       // Computer Vision and Geometry Lab, MIT (FlexGlue)
 extern const char* const kAprilTagBsd;
 extern const char* const kAprilTagOpenCvApache;
+extern const char* const kDepthPro2AppleAmlr;   // Apple, "Apple ML Research Model" (Depth Pro 2)
 
 }  // namespace spirula::license

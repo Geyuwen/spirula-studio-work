@@ -1,6 +1,8 @@
 #include "app/GeometryModel.h"
 
 #include "app/GeometryWarp.h"
+#include "depthpro2/DepthPro2.h"
+#include "depthpro2/model/Fetch.h"
 #include "marigold/Marigold.h"
 #include "marigold/model/Install.h"
 #include "metric3d/Metric3D.h"
@@ -84,7 +86,7 @@ bool file_is_moge(const std::string& path) {
 
 std::string geometry_model_ids() {
     return moge::model_id_list() + ", " + metric3d::model_id_list() + ", " +
-           marigold::kModelId;
+           depthpro2::model_id_list() + ", " + marigold::kModelId;
 }
 
 int geometry_model_preflight(const std::string& id_or_path, bool depth, bool normal,
@@ -111,6 +113,14 @@ int geometry_model_preflight(const std::string& id_or_path, bool depth, bool nor
         reserve_file(metric3d::resolve_model(id_or_path));
         if (source->data.file) reserve_file(nn::cached_path(source->data));
         return metric3d::Predictor::sizeGranularity();
+    }
+    if (const auto* source = depthpro2::find_model_source(id_or_path)) {
+        // Two files, because the config.json decides which blocks feed the
+        // pyramid and cannot be derived from the weights.
+        const depthpro2::ResolvedModel r = depthpro2::resolve_model(id_or_path);
+        reserve_file(r.weights);
+        reserve_file(r.config);
+        return depthpro2::Predictor::sizeGranularity();
     }
     reserve_file(id_or_path);
     if (std::filesystem::path(id_or_path).extension() == ".pt") return 1;
@@ -179,8 +189,10 @@ GeometryRequest turn_request(const GeometryRequest& r, const sfm::ExifTransform&
 struct GeometryModel::Impl {
     moge::Predictor      moge;
     metric3d::Predictor  metric3d;
+    depthpro2::Predictor depthpro2;
     marigold::Predictor  marigold;
     bool is_moge = false;
+    bool is_depthpro2 = false;
     bool is_marigold = false;
     bool want_depth = true, want_normal = true;
     int anchor_tokens = 0;
@@ -217,15 +229,19 @@ void GeometryModel::load(const std::string& id_or_path, const std::string& selec
         return;
     }
     impl_->is_marigold = false;
+    impl_->is_depthpro2 = false;
     if (moge::find_model_source(id_or_path)) impl_->is_moge = true;
     else if (metric3d::find_model_source(id_or_path)) impl_->is_moge = false;
+    else if (depthpro2::find_model_source(id_or_path)) impl_->is_depthpro2 = true;
     else impl_->is_moge = file_is_moge(id_or_path);
 
     if (impl_->is_moge) impl_->moge.load(id_or_path);
+    else if (impl_->is_depthpro2) impl_->depthpro2.load(id_or_path);
     else impl_->metric3d.load(id_or_path);
 }
 
 int GeometryModel::sizeGranularity() const {
+    if (impl_->is_depthpro2) return depthpro2::Predictor::sizeGranularity();
     return impl_->is_moge || impl_->is_marigold ? 1 : metric3d::Predictor::sizeGranularity();
 }
 
@@ -236,7 +252,10 @@ int64_t GeometryModel::minFacePixels() {
 }
 
 double GeometryModel::depthToMillimetres(double face_focal_px) const {
-    return impl_->is_moge || impl_->is_marigold ? 1000.0 : face_focal_px;
+    // Depth Pro 2 divides the focal into the inverse depth itself, so what it
+    // returns is already metres -- the caller must not scale it again.
+    return impl_->is_moge || impl_->is_marigold || impl_->is_depthpro2 ? 1000.0
+                                                                      : face_focal_px;
 }
 
 bool GeometryModel::cheapWarmup() const { return !impl_->is_marigold; }
@@ -317,6 +336,21 @@ GeometryPrediction GeometryModel::predict(const float* rgb, const GeometryReques
         out.depth = std::move(p.depth);
         out.normal = std::move(p.normal);
         out.mask = std::move(p.mask);
+        return out;
+    }
+    if (impl_->is_depthpro2) {
+        depthpro2::PredictOptions po;
+        po.want_depth = req.want_depth;
+        // The focal is what makes the answer metric: Depth Pro 2 predicts
+        // inverse depth scaled by it. A request with no focal still runs, and
+        // the depth is then in units of image widths.
+        po.f_px = req.fx;
+        depthpro2::Prediction p = impl_->depthpro2.predict(rgb, req.width, req.height, po);
+        out.width = p.width;
+        out.height = p.height;
+        out.depth = std::move(p.depth);
+        // No normals and no mask: Depth Pro 2 answers depth and nothing else,
+        // and an empty vector is how this seam says so.
         return out;
     }
     metric3d::PredictOptions po;

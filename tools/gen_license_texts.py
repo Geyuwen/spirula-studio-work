@@ -21,6 +21,7 @@ OUTPUTS = [
         ("kFlexGlueMit", "LICENSES/MIT-FlexGlue.txt"),
         ("kAprilTagBsd", "src/external/apriltag/LICENSE.md"),
         ("kAprilTagOpenCvApache", "src/external/apriltag/LICENSE-OpenCV.txt"),
+        ("kDepthPro2AppleAmlr", "LICENSES/Apple-AMLR-DepthPro2.txt"),
     ]),
 ]
 

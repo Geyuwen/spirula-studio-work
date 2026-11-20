@@ -275,6 +275,20 @@ target_compile_options(ss_marigold PRIVATE
 set_property(TARGET ss_marigold PROPERTY CXX_STANDARD 17)
 
 # ---------------------------------------------------------------------------
+# ss_depthpro2 -- Apple Depth Pro 2 monocular metric depth, from a safetensors
+# checkpoint and the config.json beside it. Like ss_moge, no shaders of its own,
+# so no ss_nn_shaders() edge; and no weights bundled (src/depthpro2/README.md).
+# ---------------------------------------------------------------------------
+file(GLOB_RECURSE SS_DEPTHPRO2_SOURCES CONFIGURE_DEPENDS ${SS_SRC}/depthpro2/*.cpp)
+list(FILTER SS_DEPTHPRO2_SOURCES EXCLUDE REGEX "/tests/")
+
+add_library(ss_depthpro2 STATIC ${SS_DEPTHPRO2_SOURCES})
+target_link_libraries(ss_depthpro2 PUBLIC ss_nn)
+target_compile_options(ss_depthpro2 PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:${SPLAT_CXX_FLAGS}>)
+set_property(TARGET ss_depthpro2 PROPERTY CXX_STANDARD 17)
+
+# ---------------------------------------------------------------------------
 # ss_roma -- native RoMa v2 inference
 # ---------------------------------------------------------------------------
 ss_nn_shaders(roma ${SS_SRC}/roma/shaders SS_ROMA_EMBED)
@@ -366,7 +380,7 @@ file(GLOB SS_NN_TESTS CONFIGURE_DEPENDS
      ${SS_SRC}/moge/tests/*.cpp ${SS_SRC}/marigold/tests/*.cpp
      ${SS_SRC}/birefnet/tests/*.cpp
      ${SS_SRC}/gdino/tests/*.cpp ${SS_SRC}/roma/tests/*.cpp
-     ${SS_SRC}/lpips/tests/*.cpp)
+     ${SS_SRC}/lpips/tests/*.cpp ${SS_SRC}/depthpro2/tests/*.cpp)
 foreach(test_src ${SS_NN_TESTS})
     get_filename_component(test_name ${test_src} NAME_WE)
     add_executable(${test_name} ${test_src})
@@ -374,7 +388,7 @@ foreach(test_src ${SS_NN_TESTS})
     # rule here beats a per-directory list that drifts.
     target_link_libraries(${test_name} PRIVATE ss_sam ss_aliked ss_loma ss_metric3d
                                                ss_moge ss_marigold ss_roma ss_lpips
-                                               ss_flexglue)
+                                               ss_flexglue ss_depthpro2)
     set_property(TARGET ${test_name} PROPERTY CXX_STANDARD 17)
     target_compile_definitions(${test_name} PRIVATE SS_REPO_ROOT="${SS_ROOT}")
     target_compile_options(${test_name} PRIVATE
