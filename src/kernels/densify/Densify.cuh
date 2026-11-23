@@ -371,7 +371,7 @@ void smoothed_laplacian_edge_filter_tensor(
 
 void canny_edge_filter_tensor(
     DeviceTensor3D<float3> img_in,
-    bool* mask_in_ptr,
+    uint8_t* mask_in_ptr,
     DeviceTensor3D<float> img_out
 );
 
@@ -379,7 +379,7 @@ void canny_edge_filter_tensor(
 void robust_canny_residual_tensor(
     DeviceTensor3D<float3> render,   // [B, H, W, 3]
     DeviceTensor3D<float3> ref,      // [B, H, W, 3]
-    bool* mask_in_ptr,               // optional [B*H*W] mask; nullptr for none
+    uint8_t* mask_in_ptr,            // optional [B*H*W] mask; nullptr for none
     float quantile,                  // Tukey cutoff = per-image q-quantile of |r|
     DeviceTensor3D<float> img_out    // [B, H, W, 1] -- written (not added)
 );
@@ -390,7 +390,7 @@ void region_weight_tensor(
     DeviceVector<float3> means,
     DeviceVector<float4> quats,          // optional with scales: the cameras orient the
     DeviceVector<float3> scales,         // test, the pattern samples it
-    DeviceVector<float4> camera_bvh,     // a label field over the cameras, index as label
+    DeviceVector<float4> camera_bvh,     // a BVH over camera positions
     DeviceVector<float4> camera_seeds,
     DeviceVector<float4> pattern,        // region_sample_pattern, or empty: centre only
     uint32_t seed,                       // turns the pattern, per call
