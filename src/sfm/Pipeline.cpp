@@ -35,6 +35,7 @@
 #include "core/Env.h"
 #include "core/HardwareThreads.h"
 #include "core/ImageFile.h"
+#include "core/RelativePath.h"
 #include "sfm/core/Cancel.h"
 #include "sfm/core/Events.h"
 #include "sfm/core/Exif.h"
@@ -1589,14 +1590,15 @@ namespace {
 // The feature files as matching indexes them -- name, size and write time --
 // folded into one token, since its leftovers are indices into this set. The
 // write time is what sees a RE-extracted image: its size is the same budget.
-std::string featureDirDigest(const fs::path& featdir) {
+std::string featureDirDigest(const fs::path& featdir, bool legacy_full_paths = false) {
     std::vector<std::string> rows;
     std::error_code walk, ec;
     for (auto it = fs::recursive_directory_iterator(featdir, walk);
          !walk && it != fs::recursive_directory_iterator(); it.increment(walk))
         if (it->is_regular_file(ec))
             rows.push_back(
-                it->path().generic_string() + ":" +
+                (legacy_full_paths ? it->path() : relativeTo(it->path(), featdir)).generic_string() +
+                ":" +
                 std::to_string((uint64_t)fs::file_size(it->path(), ec)) + ":" +
                 std::to_string((int64_t)fs::last_write_time(it->path(), ec)
                                    .time_since_epoch()
@@ -1994,7 +1996,8 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
                     MatchStats& stats, VerifyCalibration* calib,
                     const MatchResume* res) {
     const MatchOptions& opt = cfg.match;
-    const PairSelectionOptions& popt = cfg.prefilter;
+    PairSelectionOptions popt = cfg.prefilter;
+    popt.num_threads = cfg.threads;
     const TwoViewOptions& tvopt = cfg.twoview;
     const bool verbose = !cfg.quiet;
     if (int rc = loadFeatureDir(featdir, cfg, /*with_descriptors=*/true, feats, db)) return rc;
@@ -2042,24 +2045,12 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
         pairs = prefilterPairs(feats, popt, sp);
         events::stage_end(Stage::Select);
         stats.select_seconds = now() - t0;
-        if (verbose)
+        if (verbose) {
             fprintf(stderr, "\n");
             L::err(Tag::Match, M::match_prefilter_kept,
                    {(long long)pairs.size(), (long long)stats.scored,
                     popt.num_features, popt.num_neighbors,
                     format_duration(stats.select_seconds)});
-        // The shortlist keeps each image's top-k by a subsampled score, and a
-        // weak but real link just below the cut is gone for good; the file
-        // order still knows it.
-        if (cfg.prefilter_sequential) {
-            const size_t sel = pairs.size();
-            const std::vector<std::pair<uint32_t, uint32_t>> win = sequentialPairs(
-                (uint32_t)n_images, cfg.overlap, cfg.quadratic_overlap, folderRuns(image_names));
-            pairs.insert(pairs.end(), win.begin(), win.end());
-            std::sort(pairs.begin(), pairs.end());
-            pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
-            L::err(Tag::Match, M::match_sequential_added,
-                   {(long long)(pairs.size() - sel), (long long)sel, (long long)win.size()});
         }
     } else {
         pairs = mode == PairMode::Exhaustive
@@ -2082,12 +2073,13 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
             pairs.insert(pairs.end(), extra.begin(), extra.end());
             std::sort(pairs.begin(), pairs.end());
             pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
-            if (verbose)
+            if (verbose) {
                 fprintf(stderr, "\n");
                 L::err(Tag::Match, M::match_loop_closure_added,
                        {(long long)(pairs.size() - seq), (long long)seq,
                         (long long)extra.size(),
                         format_duration(stats.select_seconds)});
+            }
         }
     }
     // makes the mapper trust the sequence pairs,
@@ -2135,7 +2127,7 @@ int matchFeatureDir(const std::string& featdir, const SfmConfig& cfg, PairMode m
                 mode == PairMode::Exhaustive ? "exhaustive"
                 : mode == PairMode::Sequential
                     ? (cfg.loop_closure ? "sequential + loop closure" : "sequential")
-                    : (cfg.prefilter_sequential ? "prefilter + sequential" : "prefilter")});
+                    : "prefilter"});
     if (verbose && mode == PairMode::Prefilter)
         L::err(Tag::Match, M::match_prefilter_params,
                {popt.num_features, popt.num_neighbors});
@@ -2602,7 +2594,6 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     L::out(Tag::Run, M::run_quality,
            {cfg.quality, (long long)cfg.max_image_size,
             (long long)cfg.sift.max_num_features});
-    L::out(Tag::Run, M::run_data_type, {cfg.data_type});
     L::out(Tag::Run, M::run_cameras, {cfg.camera_model, cfg.camera_mode});
     std::vector<LensPlan> lens_plans = collectLensPlans(cfg.telemetry_inputs, _imagedir);
     applyLensPlans(cfg.camera, lens_plans);
@@ -2617,25 +2608,33 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     // The signature is stored BEFORE the stage rather than after it, so that a
     // run interrupted half way through leaves files the next one may reuse.
     const fs::path rdir = resume::dir(_workspace);
-    std::string extract_sig =
-        stageSignature(cfg, CMD_EXTRACT) + resume::kSignedImages + _imagedir + "\n";
+    std::string extract_extra;
     if (int grid = experimentInt("SFM_SIFT_GRID", 0, 16))
-        extract_sig += "sift-grid=" + std::to_string(grid) + "\n";
-    if (experimentInt("SFM_PIXEL_CENTER", 0, 1)) extract_sig += "pixel-corners=1\n";
+        extract_extra += "sift-grid=" + std::to_string(grid) + "\n";
+    if (experimentInt("SFM_PIXEL_CENTER", 0, 1)) extract_extra += "pixel-corners=1\n";
+    const std::string extract_sig =
+        stageSignature(cfg, CMD_EXTRACT, _workspace) + resume::kSignedImages +
+        spirula::relative_to_dir(_imagedir, _workspace) + "\n" + extract_extra;
     // What the files on disk were recorded as made with, before this run
     // records itself: matches over kept features were made under it.
     const std::string old_extract = resume::recorded(rdir / resume::kExtractSig);
+    // Signatures from before workspace-relative paths carry them as given.
+    const bool legacy_sig =
+        old_extract != extract_sig &&
+        old_extract == stageSignature(cfg, CMD_EXTRACT) + resume::kSignedImages + _imagedir +
+                           "\n" + extract_extra;
+    const bool extract_current = old_extract == extract_sig || legacy_sig;
     std::error_code rm_ec;
     bool reuse = cfg.reuse && cfg.reuse_features != "redo";
     const bool keep_features = reuse && cfg.reuse_features == "keep";
-    if (!reuse || (!keep_features && old_extract != extract_sig)) {
+    if (!reuse || (!keep_features && !extract_current)) {
         // The pair list and the journal index the feature files, so they go
         // wherever those go.
         reuse = false;
         resume::clear(_workspace);
         fs::remove_all(featdir, rm_ec);
         fs::remove(matchpath, rm_ec);
-    } else if (old_extract != extract_sig && fs::is_directory(featdir, rm_ec) &&
+    } else if (!extract_current && fs::is_directory(featdir, rm_ec) &&
                !fs::is_empty(featdir, rm_ec)) {
         L::out(Tag::Extract, M::extract_kept_other_settings, {featdir.string()});
     }
@@ -2657,29 +2656,12 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     }
     warnIfMasksLookInverted(est);
 
-    // Pairing: what --pairs says, except that "auto" only knows the image count
-    // once extraction has run. Above COLMAP's exhaustive cutoff -- where COLMAP
-    // switches to vocabulary-tree retrieval -- we switch to GPU pair selection
-    // (sfm/feature/PairSelection.h, D35).
-    //
-    // The same cutoff retires the video preset's sequential pairing. A temporal
-    // window is a chain, and a capture long enough to be worth this many frames
-    // is long enough to come back on itself; pair selection finds those links
-    // from content, at a cost that is a fraction of matching. Measured on a
-    // 262-frame walk: sequential gave four models (144 / 74 / 19 / 12 images),
-    // pair selection one with 254. Below the cutoff the temporal prior is still
-    // the cheaper way to get the same pairs, and --loop-closure covers its blind
-    // spot. `--pairs sequential` explicitly still means sequential.
-    PairMode mode = cfg.pairMode();
-    if ((mode == PairMode::Exhaustive || mode == PairMode::Sequential) &&
-        est.images >= 100 && !in.explicit_flags.count("pairs")) {
-        const char* was = mode == PairMode::Exhaustive ? "exhaustive" : "sequential";
-        mode = PairMode::Prefilter;
-        L::out(Tag::Match, M::match_switch_to_selection, {(long long)est.images, was});
-    } else if (mode == PairMode::Exhaustive && est.images >= 100) {
+    // What --pairs says, at any image count: a default that changed with the
+    // count made two runs of one command line two different pipelines.
+    const PairMode mode = cfg.pairMode();
+    if (mode == PairMode::Exhaustive && est.images >= 100)
         L::warn(Tag::Match, M::match_exhaustive_quadratic,
                 {(long long)est.images, (long long)(est.images * (est.images - 1) / 2)});
-    }
 
     // ---- 2. match + geometric verification ----
     t0 = now();
@@ -2695,13 +2677,17 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     // What this stage's output depends on: its own settings, the extraction
     // that produced its input, and the feature files themselves -- the pair
     // lists and the journal are indices into a particular set of those.
-    std::string match_settings = stageSignature(cfg, CMD_MATCH) + "pairs-resolved=" +
-                                       std::to_string((int)mode) + "\n";
+    std::string match_extra = "pairs-resolved=" + std::to_string((int)mode) + "\n";
     if (int expansion = experimentInt("SFM_PAIR_EXPAND", 0, 32))
-        match_settings += "pair-expansion=" + std::to_string(expansion) + "\n";
+        match_extra += "pair-expansion=" + std::to_string(expansion) + "\n";
     if (int essential = experimentInt("SFM_ESSENTIAL", 0, 3))
-        match_settings += "essential=" + std::to_string(essential) + "\n";
+        match_extra += "essential=" + std::to_string(essential) + "\n";
+    const std::string match_settings = stageSignature(cfg, CMD_MATCH, _workspace) + match_extra;
     const std::string features_before = "features=" + featureDirDigest(featdir) + "\n";
+    const std::string legacy_match =
+        legacy_sig ? old_extract + stageSignature(cfg, CMD_MATCH) + match_extra + "features=" +
+                         featureDirDigest(featdir, /*legacy_full_paths=*/true) + "\n"
+                   : std::string();
     // Kept features older than their image or mask are dated now, so the next
     // run counts them current as well.
     for (const fs::path& p : trusted)
@@ -2710,11 +2696,25 @@ AutoResult run_auto(SfmConfig& cfg, const AutoInputs& in) {
     mres.dir = rdir;
     mres.signature =
         extract_sig + match_settings + "features=" + featureDirDigest(featdir) + "\n";
-    const std::string old_match = resume::recorded(rdir / resume::kMatchSig);
+    std::string old_match = resume::recorded(rdir / resume::kMatchSig);
+    // From while --prefilter-sequential was a row; "off" matched what runs now.
+    const std::string retired = "\nprefilter-sequential=off\n";
+    if (const size_t at = old_match.find(retired); at != std::string::npos)
+        old_match.erase(at + 1, retired.size() - 1);
+    // Recorded when --pairs defaulted to "auto"; the mode it resolved to is the
+    // pairs-resolved line, which still has to agree.
+    const auto as_auto = [](std::string sig) {
+        const size_t at = sig.find("\npairs=prefilter\n");
+        if (at != std::string::npos) sig.replace(at, 17, "\npairs=auto\n");
+        return sig;
+    };
     // Matches over features kept under other extraction settings are still
     // theirs: the digest is of the files they index, as they were then.
-    const bool current =
-        old_match == mres.signature || old_match == old_extract + match_settings + features_before;
+    const std::string kept_features_sig = old_extract + match_settings + features_before;
+    const bool current = old_match == mres.signature || old_match == kept_features_sig ||
+                         old_match == as_auto(mres.signature) ||
+                         old_match == as_auto(kept_features_sig) ||
+                         (legacy_sig && old_match == legacy_match);
     if (cfg.reuse_matches == "redo") {
         resume::forget(rdir / resume::kMatchSig);
         resume::forget(rdir / resume::kMatchJournal);
@@ -3059,7 +3059,8 @@ bool cameraOverrideName(const std::string& a, OverrideKind& kind) {
 
 }  // namespace
 
-std::string parse_auto_args(const std::vector<std::string>& args, AutoRequest& out) {
+std::string parse_auto_args(const std::vector<std::string>& args, AutoRequest& out,
+                            std::string* finish_command) {
     // setConfigField consumes argv the way main() gets it; this is that view.
     std::vector<char*> argv;
     argv.reserve(args.size());
@@ -3099,9 +3100,17 @@ std::string parse_auto_args(const std::vector<std::string>& args, AutoRequest& o
             cfg.sequences.push_back(std::move(d));
             continue;
         }
+        if (a == "--data-type")
+            return "--data-type is retired: declare ordered frames with --sequence, give "
+                   "internet photos --camera-mode image, and choose pairing with --pairs";
         if (a == "--progress-dir") {
             if (i + 1 >= argc) return "--progress-dir: missing value";
             out.progress_dir = args[(size_t)++i];
+            continue;
+        }
+        if (finish_command && a == "--finish-command") {
+            if (i + 1 >= argc) return "--finish-command: missing value";
+            *finish_command = args[(size_t)++i];
             continue;
         }
         // Claimed, not merely cleared: manifest_apply fills in anything the
@@ -3151,6 +3160,7 @@ std::string parse_auto_args(const std::vector<std::string>& args, AutoRequest& o
             return manifest_path + ": " + err;
         if (!man.mask_dir.empty()) maskdir_explicit = true;
     }
+    applySequenceDefaults(cfg, seen, moved);
     if (std::string err = cfg.finalize(CMD_AUTO); !err.empty()) return err;
     if (std::string err = cfg.resolveDevice(); !err.empty()) return err;
 

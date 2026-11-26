@@ -19,7 +19,16 @@
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
+#if defined(_MSC_VER)
+#pragma warning(disable : 4505)  // unused statics; reported at end of TU, so not popped
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"  // the parts never called
+#endif
 #include "imstb_truetype.h"
+#if defined(__GNUC__) && !defined(_MSC_VER)
+#pragma GCC diagnostic pop
+#endif
 
 #include "imgui.h"
 
@@ -479,12 +488,12 @@ void GuiApp::draw_screenshot_settings() {
     if (!ImGui::BeginPopup("##shotpopup")) return;
     bool changed = false;
     ui::Text(msg::screenshot_folder);
-    ImGui::SetNextItemWidth(px(300.0f));
+    ImGui::SetNextItemWidth(px(kPathFieldW));
     ui::InputTextRaw("##shotdir", &_shot.folder);
     changed |= ImGui::IsItemDeactivatedAfterEdit();
     ui::help_on_hover(msg::screenshot_folder_help);
     ui::Text(msg::screenshot_name);
-    ImGui::SetNextItemWidth(px(300.0f));
+    ImGui::SetNextItemWidth(px(kPathFieldW));
     ui::InputTextRaw("##shotname", &_shot.name);
     changed |= ImGui::IsItemDeactivatedAfterEdit();
     ui::help_on_hover(msg::screenshot_name_help);
