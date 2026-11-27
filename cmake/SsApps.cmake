@@ -95,7 +95,8 @@ list(APPEND SS_TOOL_SOURCES
      ${SS_SRC}/app/Pano360.cpp
      ${SS_SRC}/app/AppPaths.cpp
      ${SS_SRC}/app/RunLog.cpp
-     ${SS_SRC}/app/CrashLog.cpp)
+     ${SS_SRC}/app/CrashLog.cpp
+     ${SS_SRC}/app/VulkanLayers.cpp)
 if(WIN32)
     list(APPEND SS_TOOL_LIBS dbghelp)   # CrashLog.cpp's stack walk
 endif()
@@ -154,10 +155,13 @@ if(SS_BUILD_SFM)
 endif()
 
 if(SS_BUILD_SAM)
-    add_library(ss_mask_worker STATIC ${SS_SRC}/app/MaskWorker.cpp ${SS_SRC}/app/DepthPng.cpp)
+    # The masking loop both `sam track` and the dataset screen run, and the
+    # `sam --mask-worker` child it can hand frames to.
+    add_library(ss_mask_worker STATIC ${SS_SRC}/app/MaskWorker.cpp ${SS_SRC}/app/MaskFrames.cpp
+                ${SS_SRC}/app/DepthPng.cpp)
     target_include_directories(ss_mask_worker PRIVATE ${SS_SRC} ${CMAKE_BINARY_DIR})
     target_compile_options(ss_mask_worker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SPLAT_CXX_FLAGS}>)
-    target_link_libraries(ss_mask_worker PUBLIC ss_sam ss_inference_worker)
+    target_link_libraries(ss_mask_worker PUBLIC ss_sam ss_inference_worker ss_i18n)
     set_property(TARGET ss_mask_worker PROPERTY CXX_STANDARD 17)
     add_executable(mask_worker_parity_test
         ${SS_SRC}/app/tests/mask_worker_parity_test.cpp
@@ -381,7 +385,8 @@ if(SS_SEPARATE_TOOLS)
         # link the engine library, and Main.cpp's `--lang` handling needs
         # it. It is a leaf (cmake/SsI18n.cmake), so this costs nothing.
         add_executable(${name} ${SS_SRC}/app/Main.cpp ${SS_SRC}/app/AppPaths.cpp
-                       ${SS_SRC}/app/CrashLog.cpp ${sources})
+                       ${SS_SRC}/app/CrashLog.cpp ${SS_SRC}/app/VulkanLayers.cpp
+                       ${sources})
         target_include_directories(${name} PRIVATE ${SS_SRC} ${CMAKE_BINARY_DIR})
         target_link_libraries(${name} PRIVATE ${libs} ss_i18n ss_license ${CMAKE_DL_LIBS})
         target_compile_definitions(${name} PRIVATE
@@ -837,6 +842,7 @@ if(SS_BUILD_GUI)
         ${SS_SRC}/app/gui/MeshPreset.cpp
         ${SS_SRC}/app/gui/MeshJob.cpp
         ${SS_SRC}/app/gui/StencilPreset.cpp
+        ${SS_SRC}/app/gui/StencilRows.cpp
         ${SS_SRC}/app/gui/PresetFile.cpp
         ${SS_SRC}/app/AppPaths.cpp)
     ss_configure_app(batch_process_test)
