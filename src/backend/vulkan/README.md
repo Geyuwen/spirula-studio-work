@@ -221,7 +221,7 @@ in every `SpecList`.** Spec-constant IDs are assigned by declaration order
 within a module and the host passes `SpecList` by index, so a constant
 inserted mid-module silently renumbers every axis after it (the class of bug
 the densify copy kernel hit — see "Spec IDs follow declaration order" below).
-The resulting IDs: warp 0; background_sh / pixel_wise_{render,train} /
+The resulting IDs: warp / background_sv 0; background_sh / pixel_wise_{render,train} /
 meshing_raster / visualizer 1; rasterize_moments 3; rasterize_fwd 5;
 projection_fwd 6; rasterize_bwd 7; projection_bwd 7; projection_qgrad 9;
 fpbo 12 (13 axes, still under `SpecList::kMax` = 16).
@@ -374,10 +374,8 @@ the 64-bit requirement is DECIDED — tile keys are `(tile_id << 32) |
 ordered_float_depth` and 32-bit packing overflows on large real-world
 scenes). Values int32. Host side ping-pongs the caller's `DoubleBuffer`
 exactly like CUB. `inclusive_sum`/`exclusive_sum` = two-level
-workgroup-scan (int32/int64, plus a float inclusive_sum for the densify
-MCMC sampling cumsum — deterministic per device, but its summation
-association differs from CUB's so cross-backend float cumsums agree only
-to rounding); `select_flagged` = scan + scatter + count readback.
+workgroup-scan (int32/int64); `select_flagged` = scan + scatter + count
+readback.
 Parity-tested against CPU references on every available device. Float
 keys are sorted by emitting the order-preserving uint32 flip transform
 from the producing kernel and sorting raw-unsigned via the int32 overload
@@ -464,13 +462,12 @@ Vulkan.
 - `kernels/BackgroundShFwd.cpp` + `backend/vulkan/shaders/background_sh.slang`:
   per-pixel skybox via the same `generate_ray` / `transform_ray_d` /
   `sh{N}_to_color_dir` exports the CUDA kernel wraps. SH degree is a spec
-  constant; camera model is a runtime int (as in CUDA). The backward throws
-  until the training phase (`TODO` in the file).
+  constant; camera model is a runtime int (as in CUDA).
 - `kernels/IntersectTile.cpp` + `backend/vulkan/shaders/intersect_tile.slang`:
   `do_intersect_tile_generic` = count -> `backend::inclusive_sum<int32>` ->
   4-byte n_isects readback -> key write -> `backend::sort_pairs<int64,int32>`
   (begin 0, end 32 + tile bits, exactly the CUB call) -> offset kernel, per
-  band of tile rows when the pairs are many (docs/notes/vram-splat-x-img.md,
+  band of tile rows when the pairs are many (docs/notes/vram-splat-x-pixel.md,
   "Sorting in bands"). The sort starts in the payload buffer that leaves its
   result in the caller's list: one swap per 8 key bits.
   Ellipse-vs-AABB mode is a runtime null-check on proj_conic (the CUDA
@@ -591,12 +588,10 @@ the engine level.
   `atomic_float.slang` provides the portable float atomic add: a
   compare-exchange loop over the u32 bit image (no VK_EXT_shader_atomic_float
   dependency; same nondeterministic ordering as CUDA atomicAdd).
-  render_background_sh_backward replaces CUDA's warp==32 block-atomic SH
-  reduction (`sh_block_atomic_add_f3_512`) with an atomics-free design: a
-  fixed grid of 16384 grid-striding threads each accumulates a private
-  float3 scratch slice through the plain `sh{N}_to_color_dir_vjp_inplace`
-  exports, then a single-workgroup deterministic reduce folds slices into
-  v_sh_coeffs. `pwtrain_parity` covers all of it (incl. bg SH fwd+bwd at
+  render_background_sh_backward sums each thread's pixels in registers
+  (`sh_dir_coeffs_grad_add`, shared with CUDA), writes one row of partials
+  per workgroup, and a reduce pass folds the rows into v_sh_coeffs: no
+  atomics, and deterministic. `pwtrain_parity` covers all of it (incl. bg SH fwd+bwd at
   degrees 1/3): 221k floats, <=0.003% violations x 3 devices (the outliers
   are fisheye-boundary pixels of the undistort iteration).
 - **Rasterization backward (phase 5, third slice)**: `kernels/RasterizeBwd.cpp`
@@ -684,13 +679,12 @@ the engine level.
     `count` and beyond) — NVIDIA segfaulted inside pipeline creation,
     llvmpipe silently ran with garbage spec values. kMax is now 16 with an
     assert; if a kernel ever needs more axes, raise kMax explicitly.
-- **Densify/MCMC + remaining optimizer variants (phase 5, fifth slice)**:
+- **Densify + remaining optimizer variants (phase 5, fifth slice)**:
   `kernels/Densify.cpp` implements the full densification API
-  (densify_clip_scale, MCMC/revised noise, long-axis-split relocate/add,
-  MCMC relocate/add) over `backend/vulkan/shaders/densify.slang`, which includes the
+  (densify_clip_scale, exploration noise, long-axis-split relocate/add)
+  over `backend/vulkan/shaders/densify.slang`, which includes the
   canonical `shaders/densify.slang` device code (long_axis_split_3dgs, the
-  Gaussian noise kernels) and mirrors the McmcRelocation.cu-only mcmc_relocation
-  math; `kernels/Optimizer.cpp` gains the adamtr trust-region color
+  Gaussian noise kernel); `kernels/Optimizer.cpp` gains the adamtr trust-region color
   variants (`backend/vulkan/shaders/optim_color.slang`) and the fused 3DGS geometry
   step (`backend/vulkan/shaders/optim_geometry.slang`, sharing the FPBO helpers
   refactored into optim_quant.slang: oq_state_read/oq_accum_us/
@@ -702,13 +696,6 @@ the engine level.
     identical key bits. The `u` draw hashes (seed, blockIdx, threadIdx)
     with an integer hash (bit-exact both backends); the kernels keep
     CUDA's 256-thread linearized geometry so hashes match.
-  - **Float cumsum**: `backend::inclusive_sum<float>` (new
-    scan_blocks/spine/add_f32 entries in sort_scan.slang) feeds the MCMC
-    binary-search draws. Its summation association differs from CUB's, so
-    cross-backend cumsums agree only to rounding — rare boundary flips in
-    the sampled indices are expected and the parity tool budgets for them
-    (loose channel / code violation caps; each flip rewrites one splat's
-    row).
   - **Relocation compaction** keeps CUDA's atomic-counter form, so the
     src→dst PAIRING is scheduling-dependent (true on CUDA alone);
     densify_parity's relocate configs are built with exactly one

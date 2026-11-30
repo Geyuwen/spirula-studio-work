@@ -101,9 +101,7 @@ void GuiApp::draw_dataset_rerun(const WorkspaceState& prior) {
 // ---------------------------------------------------------------------------
 
 void GuiApp::reset_recon_options() {
-    // The photographs' colour space was read off the files, not chosen, so it
-    // is not one of the options this puts back -- and keeping the intermediate
-    // files is a setting of the program's rather than of this project's.
+    // Keep the source color defaults and the application's intermediate-file preference.
     const std::string gamut = _sfm_job.image_gamut;
     const std::optional<bool> linear = _sfm_job.image_is_linear;
     const bool keep = _sfm_job.keep_intermediate;
@@ -348,6 +346,7 @@ std::string plan_key_label(const std::string& key) {
         {"decoder", &dmsg::use_ffmpeg}, {"adaptive_fps", &dmsg::adaptive_fps},
         {"own_motion_budget", &dmsg::adaptive_fps},
         {"adaptive_range", &dmsg::adaptive_range},
+        {"track_camera", &dmsg::track_camera}, {"track_overlap", &dmsg::track_overlap},
         {"sharp_window", &dmsg::sharpness_window}, {"sync_tracks", &dmsg::sync_lenses},
         {"skip_blurry", &dmsg::skip_blurry}, {"blur_px", &dmsg::blur_px},
         {"blur_neighbour", &dmsg::blur_neighbour},

@@ -7,6 +7,8 @@
 # ---------------------------------------------------------------------------
 
 option(SS_WARNINGS "Compile project sources with extra warnings" ON)
+# build_develop --allow-warnings and --warnings-at-end turn it off (docs/build.md).
+option(SS_WARNINGS_AS_ERRORS "Fail the compile of a project source on any warning" ON)
 if(NOT SS_WARNINGS)
     return()
 endif()
@@ -23,6 +25,20 @@ if(MSVC)
         /wd4127 /wd4201 /wd4310 /wd4324 /wd4702)
 else()
     set(ss_warn_cxx -Wall -Wextra -Wno-missing-field-initializers)
+    # aarch64 GCC notes every std::pair passed by value (ABI changed in GCC
+    # 10.1); that only matters when linking objects built by an older GCC.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+        list(APPEND ss_warn_cxx -Wno-psabi)
+    endif()
+endif()
+set(ss_warn_cuda "")
+if(SS_WARNINGS_AS_ERRORS)
+    if(MSVC)
+        list(APPEND ss_warn_cxx /WX)
+    else()
+        list(APPEND ss_warn_cxx -Werror)
+    endif()
+    set(ss_warn_cuda -Werror=all-warnings)  # nvcc's own, cudafe's and ptxas's
 endif()
 set(ss_warn_host ${ss_warn_cxx})
 if(MSVC)
@@ -31,7 +47,8 @@ endif()
 string(REPLACE ";" "," ss_warn_host "${ss_warn_host}")
 set(ss_warn_options
     $<$<COMPILE_LANGUAGE:C,CXX,OBJCXX>:${ss_warn_cxx}>
-    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${ss_warn_host}>)
+    $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${ss_warn_host}>
+    $<$<COMPILE_LANGUAGE:CUDA>:${ss_warn_cuda}>)
 
 get_property(ss_warn_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(ss_warn_sources "")

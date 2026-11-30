@@ -134,6 +134,8 @@ void GuiApp::sync_dataset_jobs() {
     prep.video_fps = _sfm_job.prep.video_fps;
     prep.adaptive_fps = _sfm_job.prep.adaptive_fps;
     prep.adaptive_range = _sfm_job.prep.adaptive_range;
+    prep.track_camera = _sfm_job.prep.track_camera;
+    prep.track_overlap = _sfm_job.prep.track_overlap;
     prep.sharp_window = _sfm_job.prep.sharp_window;
     prep.skip_blurry = _sfm_job.prep.skip_blurry;
     prep.blur_px = _sfm_job.prep.blur_px;
@@ -232,8 +234,7 @@ void GuiApp::sync_dataset_jobs() {
     // make a run on one that has not fail at the last step.
     _sfm_job.geometry.enable = _colmap_job.geometry.enable =
         _geometry.enable && geometry_availability().empty();
-    // One colour space for the whole run: SfM, masking and geometry all read
-    // the same photographs.
+    // Saved presets supply the defaults for rows without color overrides.
     _colmap_job.image_gamut = _sfm_job.image_gamut;
     _colmap_job.image_is_linear = _sfm_job.image_is_linear;
     _sfm_job.geometry.image_gamut = _colmap_job.geometry.image_gamut =
@@ -307,7 +308,7 @@ void GuiApp::advance_dataset_training() {
     remember(RecentKind::Dataset, cfg.data);
     reset_dataset_preview();
     close_source_preview();
-    _screen = Screen::Train;
+    go_to(Screen::Train);
     launch_training(_cfg, _preset);
 }
 
@@ -408,7 +409,7 @@ bool GuiApp::launch_dataset_job() {
     // The preview holds a multi-gigabyte backbone; the run about to start
     // wants that VRAM for reconstruction.
     reset_dataset_preview(effective_engine() != Engine::BuiltIn);
-    const RunFilms films{&_film_frames, &_film_masks, &_film_geometry, &_picks};
+    const RunFilms films{&_film_frames, &_film_masks, &_film_geometry, &_picks, &_track_views.set()};
     // An earlier run's picks would otherwise be the only view with anything in
     // it for the first moments of this one, and the screen would open on them.
     // A run that keeps this folder's frames keeps what was measured on them.

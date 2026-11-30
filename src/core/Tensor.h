@@ -186,7 +186,7 @@ class DevicePool {
     // later reservation of that phase must leave room for.
     std::array<size_t, (size_t)PoolPhase::Count> _tail{};
     // Per phase, the most its slices came to: `pixels` in the per-image
-    // categories, `splats` in SplatXImg, `capped` in Splat -- those at what
+    // categories, `splats` in SplatXPix, `capped` in Splat -- those at what
     // cap_max makes them, which is what the arena holds for them (_arena_bump).
 public:
     struct PhaseBytes { size_t pixels = 0, splats = 0, capped = 0; };
@@ -321,7 +321,7 @@ private:
             _phase_now.capped += std::max(span, (size_t)((double)bytes * grow));
             _phase_live += span;
         } else {
-            (cat == VramCategory::SplatXImg ? _phase_now.splats : _phase_now.pixels) += span;
+            (cat == VramCategory::SplatXPix ? _phase_now.splats : _phase_now.pixels) += span;
         }
         PhaseBytes& peak = _phase_peak[(size_t)_phase];
         peak.pixels = std::max(peak.pixels, _phase_now.pixels);
@@ -447,6 +447,12 @@ public:
     PoolPhase phase() const {
         std::lock_guard<std::mutex> lock(_mu);
         return _phase;
+    }
+
+    // Changes at every begin_phase: a slice carved under another value is dead.
+    uint32_t phase_epoch() const {
+        std::lock_guard<std::mutex> lock(_mu);
+        return _epoch;
     }
 
     double alloc_seconds() const {
@@ -598,7 +604,7 @@ public:
             out.used[c] += kv.second.slot.used_bytes;
             out.cap[c] += kv.second.slot.cap_bytes;
         }
-        out.cap[(int)VramCategory::SplatXImg] += _arena.cap;
+        out.cap[(int)VramCategory::SplatXPix] += _arena.cap;
         return out;
     }
 
@@ -853,6 +859,7 @@ public:
     }
 
     // shallow copy
+    DeviceVector(const DeviceVector&) = default;
     DeviceVector& operator=(const DeviceVector&) = default;
 
     // Pool-backed resize: memory owned by DevicePool, this is a non-owning view.
@@ -948,6 +955,7 @@ public:
     }
 
     // shallow copy
+    DeviceTensor2D(const DeviceTensor2D&) = default;
     DeviceTensor2D& operator=(const DeviceTensor2D&) = default;
 
     // Pool-backed resize: memory owned by DevicePool, this is a non-owning view.
@@ -1050,6 +1058,7 @@ public:
     }
 
     // shallow copy
+    DeviceTensor3D(const DeviceTensor3D&) = default;
     DeviceTensor3D& operator=(const DeviceTensor3D&) = default;
 
     // Pool-backed resize: memory owned by DevicePool, this is a non-owning view.
@@ -1154,6 +1163,7 @@ public:
     }
 
     // shallow copy
+    DeviceTensor5D(const DeviceTensor5D&) = default;
     DeviceTensor5D& operator=(const DeviceTensor5D&) = default;
 
     // Pool-backed resize: memory owned by DevicePool, this is a non-owning view.

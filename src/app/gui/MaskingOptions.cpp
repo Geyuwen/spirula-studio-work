@@ -79,12 +79,17 @@ void GuiApp::refresh_frame_shapes(const std::vector<PrepInput>& inputs,
 GuiApp::StencilTable GuiApp::stencil_table() {
     StencilTable t;
     std::vector<std::string> setups;
+    std::vector<bool> pending;
     for (const PrepInput& in : _sources) {
         int w = 0, h = 0;
         if (is_dual_lens(in)) input_pixel_size(in.path, in.is_video, w, h);
-        setups.push_back(lens_setup(in, w, h));
+        const auto cam = _input_lens.find(in.path);
+        const bool probed = cam != _input_lens.end();
+        setups.push_back(lens_setup(in, w, h, probed ? cam->second : LensCamera{}));
+        pending.push_back(in.is_video && !in.path.empty() && !probed);
     }
     t.owners = stencil_owners(_sources, setups);
+    for (size_t i = 0; i < pending.size(); i++) t.owners[i].pending = pending[i];
     t.inputs = _sources.size();
     for (const PrepInput& in : _sources) {
         fs::path path(in.path);
@@ -412,8 +417,10 @@ PreviewSource GuiApp::preview_source_for(const PrepInput& in, const std::string&
     // The one frozen choice, so a preview decodes and segments on the GPU the
     // run will use; empty leaves the panel's own precedence in charge.
     src.device = _native_device_uuid;
-    src.image_gamut = _sfm_job.image_gamut;
-    src.image_is_linear = _sfm_job.image_is_linear;
+    const spirula::ImageColor color = in.color.value_or(
+        spirula::ImageColor{_sfm_job.image_gamut, _sfm_job.image_is_linear});
+    src.image_gamut = color.gamut;
+    src.image_is_linear = color.linear;
     src.image_exposure = _sfm_job.image_exposure;
     src.look.auto_rotate = _sfm_job.prep.auto_rotate;
     src.clip_start = in.clip_start;
