@@ -1,0 +1,242 @@
+// Ground-plane projection, applied to the world splats between steps.
+//
+// The photometric loss cannot flatten a floor seen at a grazing angle: on DS2
+// (median pitch 6 degrees) a disc's centre moves a centimetre with almost no
+// residual change, so the floor stays a 2 cm cloud and reads as haze. This
+// projects it onto an external surface instead. Measured on DS2 at 15000
+// steps: z MAD 16.5 mm and 14.7% of discs lying flat, against brush's 1.4 mm
+// and 82%. Host-side because a shader-side loss needs a backward and the
+// Vulkan SPIR-V needs slangc 2026.2.1, which this host does not have.
+// docs/notes/ground-projection.md is the long form.
+
+#include "engine/Engine.h"
+#include "backend/api/BackendRuntime.h"
+#include "engine/EngineInternal.h"
+#include "engine/EngineState.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+// The grid tools/make_ground_grid.py writes; h is NaN where uncovered.
+struct GroundGrid {
+    int nx = 0, ny = 0;
+    double x0 = 0, y0 = 0, dx = 0, dy = 0;
+    std::vector<float> cell;      // 4 floats per cell
+    bool loaded = false;
+
+    bool load(const std::string& path) {
+        std::ifstream fh(path, std::ios::binary);
+        if (!fh) return false;
+        char magic[4] = {};
+        fh.read(magic, 4);
+        if (std::memcmp(magic, "GND1", 4) != 0) return false;
+        int32_t n[2] = {};
+        float o[2] = {};
+        float d[2] = {};
+        fh.read(reinterpret_cast<char*>(n), sizeof(n));
+        fh.read(reinterpret_cast<char*>(o), sizeof(o));
+        fh.read(reinterpret_cast<char*>(d), sizeof(d));
+        if (!fh || n[0] <= 0 || n[1] <= 0 || d[0] <= 0) return false;
+        nx = n[0];
+        ny = n[1];
+        x0 = o[0];
+        y0 = o[1];
+        dx = d[0];
+        dy = d[1];
+        cell.resize(size_t(nx) * ny * 4);
+        fh.read(reinterpret_cast<char*>(cell.data()),
+                std::streamsize(cell.size() * sizeof(float)));
+        if (!fh) return false;
+        loaded = true;
+        return true;
+    }
+
+    // NaN height means "no constraint"; anything else is a surface.
+    bool at(float x, float y, float& h, float n[3]) const {
+        const int i = int(std::floor((x - x0) / dx));
+        const int j = int(std::floor((y - y0) / dy));
+        if (i < 0 || j < 0 || i >= nx || j >= ny) return false;
+        const float* c = &cell[(size_t(i) * ny + j) * 4];
+        h = c[0];
+        if (!std::isfinite(h)) return false;
+        n[0] = c[1];
+        n[1] = c[2];
+        n[2] = c[3];
+        return true;
+    }
+};
+
+GroundGrid& grid() {
+    static GroundGrid g;
+    return g;
+}
+
+// Rows of the rotation matrix a unit quaternion stands for, matching the
+// (w, x, y, z) order the engine stores.
+void quat_to_mat(const float q[4], float R[9]) {
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - w * z);     R[2] = 2 * (x * z + w * y);
+    R[3] = 2 * (x * y + w * z);     R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - w * x);
+    R[6] = 2 * (x * z - w * y);     R[7] = 2 * (y * z + w * x);     R[8] = 1 - 2 * (x * x + y * y);
+}
+
+// Rotation taking direction `a` onto direction `b`, as a unit quaternion.
+// The splat's thinnest axis is whatever local axis its smallest log scale
+// names, so the axis to turn is R times that local axis -- never +z.
+void quat_dir_to_dir(const float a[3], const float b[3], float q[4]) {
+    const float ax = a[1] * b[2] - a[2] * b[1];
+    const float ay = a[2] * b[0] - a[0] * b[2];
+    const float az = a[0] * b[1] - a[1] * b[0];
+    const float sina = std::sqrt(ax * ax + ay * ay + az * az);
+    const float cosa = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    if (sina < 1e-6f) {
+        if (cosa > 0.0f) { q[0] = 1; q[1] = q[2] = q[3] = 0; return; }
+        // Anti-parallel: a half turn about any perpendicular axis.
+        float px = -a[1], py = a[0], pz = 0.0f;
+        if (px * px + py * py < 1e-8f) { px = 0; py = -a[2]; pz = a[1]; }
+        const float pn = std::sqrt(px * px + py * py + pz * pz);
+        q[0] = 0; q[1] = px / pn; q[2] = py / pn; q[3] = pz / pn;
+        return;
+    }
+    const float half = 0.5f * std::atan2(sina, cosa);
+    const float sn = std::sin(half) / sina;
+    q[0] = std::cos(half);
+    q[1] = ax * sn; q[2] = ay * sn; q[3] = az * sn;
+}
+
+// Hamilton product, so the freshly built z->n rotation can be composed in
+// front of whatever the splat already had.
+void quat_mul(const float a[4], const float b[4], float out[4]) {
+    out[0] = a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3];
+    out[1] = a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2];
+    out[2] = a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1];
+    out[3] = a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0];
+}
+
+}  // namespace
+
+// True once a grid file has been read; the trainer calls this to decide
+// whether the projection option is worth honouring.
+bool ground_grid_loaded() { return grid().loaded; }
+
+bool ground_grid_load(const std::string& path) {
+    return grid().load(path);
+}
+
+// One projection pass. `snap` pulls centres onto the mesh surface, `thin`
+// clamps the thinnest axis, `align` turns discs to face the surface.
+// Returns how many splats were moved.
+int64_t engine_ground_project(int64_t num_splats,
+                              float snap_radius,
+                              float thin_max,
+                              bool align,
+                              float fade) {
+    if (!grid().loaded || num_splats <= 0) return 0;
+
+    auto* means = engine().world.means.data_ptr();
+    auto* quats = engine().world.quats.data_ptr();
+    auto* scales = engine().world.scales.data_ptr();
+    if (!means || !quats || !scales) return 0;
+    const int64_t n = std::min(num_splats, engine().cur_num_splats);
+    if (n <= 0) return 0;
+
+    const size_t nn = size_t(n);
+    std::vector<float3> hm(nn);
+    std::vector<float4> hq(nn);
+    std::vector<float3> hs(nn);
+    backend::memcpy_sync(hm.data(), means, nn * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(hq.data(), quats, nn * sizeof(float4),
+                         backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(hs.data(), scales, nn * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+
+    const GroundGrid& g = grid();
+    int64_t touched = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        float h = 0.0f, nrm[3] = {0, 0, 1};
+        if (!g.at(hm[i].x, hm[i].y, h, nrm)) continue;
+
+        const float dz = h - hm[i].z;
+        if (std::fabs(dz) > snap_radius) continue;
+
+        // Move the centre onto the surface. A `fade` below 1 leaves part of
+        // the offset in place so a single pass cannot drag a mis-seeded splat
+        // through the floor it belongs above.
+        const float moved = dz * fade;
+        if (std::fabs(moved) > 1e-7f) {
+            hm[i].z += moved;
+            ++touched;
+        }
+        if (thin_max > 0.0f) {
+            // The thinnest stored axis is whichever log scale is smallest.
+            const float* s = &hs[i].x;
+            int thin = 0;
+            if (s[1] < s[thin]) thin = 1;
+            if (s[2] < s[thin]) thin = 2;
+            const float want = std::log(thin_max);
+            if (s[thin] > want) {
+                if (thin == 0) hs[i].x = want;
+                else if (thin == 1) hs[i].y = want;
+                else hs[i].z = want;
+            }
+        }
+        if (align) {
+            const float q0[4] = {hq[i].x, hq[i].y, hq[i].z, hq[i].w};
+            float R[9];
+            quat_to_mat(q0, R);
+            int thin = 0;
+            if (hs[i].y < (&hs[i].x)[thin]) thin = 1;
+            if (hs[i].z < (&hs[i].x)[thin]) thin = 2;
+            const float d[3] = {R[0 + thin], R[3 + thin], R[6 + thin]};
+            float q_rot[4];
+            quat_dir_to_dir(d, nrm, q_rot);
+            // A `fade` below 1 turns by part of the angle, not part of the
+            // quaternion: the result stays unit length for every fade.
+            if (fade < 0.999f) {
+                const float half_full = std::acos(std::min(1.0f, std::fabs(q_rot[0])));
+                const float sgn = q_rot[0] < 0 ? -1.0f : 1.0f;
+                const float half = half_full * fade;
+                const float an = std::sqrt(q_rot[1] * q_rot[1] +
+                                           q_rot[2] * q_rot[2] + q_rot[3] * q_rot[3]);
+                const float sn = std::sin(half);
+                q_rot[0] = std::cos(half);
+                if (an > 1e-6f) {
+                    q_rot[1] = sgn * sn * q_rot[1] / an;
+                    q_rot[2] = sgn * sn * q_rot[2] / an;
+                    q_rot[3] = sgn * sn * q_rot[3] / an;
+                } else {
+                    q_rot[1] = q_rot[2] = q_rot[3] = 0.0f;
+                }
+                q_rot[0] = std::fabs(q_rot[0]);
+            }
+            float q_out[4];
+            quat_mul(q_rot, q0, q_out);
+            const float qn = std::sqrt(q_out[0] * q_out[0] + q_out[1] * q_out[1] +
+                                       q_out[2] * q_out[2] + q_out[3] * q_out[3]);
+            if (qn > 1e-9f) {
+                hq[i].x = q_out[0] / qn;
+                hq[i].y = q_out[1] / qn;
+                hq[i].z = q_out[2] / qn;
+                hq[i].w = q_out[3] / qn;
+            }
+        }
+    }
+
+    if (touched == 0) return 0;
+    backend::memcpy_sync(means, hm.data(), nn * sizeof(float3),
+                         backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(quats, hq.data(), nn * sizeof(float4),
+                         backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(scales, hs.data(), nn * sizeof(float3),
+                         backend::MemcpyKind::HostToDevice);
+    return touched;
+}
+

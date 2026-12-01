@@ -2,6 +2,7 @@
 // used by every format parser. Also built into the WebAssembly viewer, so
 // nothing here may reach the engine or the host camera math.
 
+#include "data/LidarSeed.h"
 #include "core/ColorSpace.h"
 #include "data/DatasetParser.h"
 #include "data/SourceCamera.h"
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <vector>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -46,6 +48,56 @@ ColmapPoints3D read_seed_pointcloud(const std::string& dataset_dir,
             throw std::runtime_error(spirula::i18n::format(
                 spirula::i18n::msg::data::seed_cloud_nonfinite, {resolved}));
     return points;
+}
+
+ColmapPoints3D apply_lidar_seed(const std::string& dataset_dir,
+                                const DatasetParserConfig& cfg,
+                                const ColmapPoints3D& points) {
+    if (cfg.lidar_seed.empty()) return points;
+    const std::string resolved = (fs::path(dataset_dir) / fs::path(cfg.lidar_seed)).string();
+    const std::vector<spirula::lidarseed::Point> scan = spirula::lidarseed::read_pcd(resolved);
+    spirula::lidarseed::Options opt;
+    opt.voxel = cfg.lidar_seed_voxel;
+    spirula::lidarseed::Stats st;
+    ColmapPoints3D fused = spirula::lidarseed::fuse(points, scan, opt, &st);
+    // Reporting the counts is the only way a reader can tell a scan that
+    // merged nothing (wrong frame, wrong band) from one that did.
+    std::fprintf(stderr,
+                 "%s\n",
+                 spirula::i18n::format(spirula::i18n::msg::data::lidar_seed_fused,
+                                       {(long long)st.scan_points, (long long)st.scan_floor,
+                                        (long long)st.appended, (long long)st.colmap_kept})
+                     .c_str());
+    return fused;
+}
+
+// The capture tool's own frame log, when the dataset carries one: it counts
+// what was recorded, not what the reconstruction kept.
+std::map<std::string, int64_t> read_camera_manifest(const std::string& dataset_dir) {
+    std::map<std::string, int64_t> per_camera;
+    if (dataset_dir.empty()) return per_camera;
+    const fs::path root(dataset_dir);
+    std::vector<fs::path> candidates{root / "manifest.txt", root / "cameras" / "manifest.txt"};
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+        if (!entry.is_directory(ec)) continue;
+        candidates.push_back(entry.path() / "manifest.txt");
+    }
+    fs::path found;
+    for (const auto& candidate : candidates) {
+        if (fs::is_regular_file(candidate, ec)) { found = candidate; break; }
+    }
+    if (found.empty()) return per_camera;
+    std::ifstream in(found);
+    if (!in) return per_camera;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0) continue;   // not a camera row
+        per_camera[line.substr(0, tab)]++;
+    }
+    return per_camera;
 }
 
 // Each image's EXIF Orientation, or an empty vector when nothing asks for a

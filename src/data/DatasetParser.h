@@ -124,6 +124,12 @@ struct DatasetParserConfig {
     // Replaces the seed cloud before centering, in the source dataset frame.
     std::string seed_pointcloud;
 
+    // A laser scan fused into the seed cloud before centering, in the same
+    // source frame. Adds the floor the reconstruction missed; relative paths
+    // start at the dataset folder. Empty = no fusion.
+    std::string lidar_seed;
+    float       lidar_seed_voxel = 0.05f;
+
     std::string image_dir  = "images";
     std::string mask_dir   = "masks";
     std::string depth_dir  = "depths";
@@ -229,6 +235,10 @@ struct ParsedDataset {
 
     std::vector<int32_t>     widths;
     std::vector<int32_t>     heights;
+
+    // Which physical camera took each image: 0-based, -1 when the format does
+    // not say. A rig of two sensors yields two ids over 2N frames.
+    std::vector<int32_t>     camera_ids;
 
     // Camera-to-world, [N, 3, 4] flat, OpenGL/nerfstudio convention.
     std::vector<float>       c2w;
@@ -403,6 +413,18 @@ namespace dsparse {
 
 ColmapPoints3D read_seed_pointcloud(const std::string& dataset_dir,
                                    const std::string& path);
+
+// Fuses the run's laser scan (`cfg.lidar_seed`) into `points`, keeping the
+// reconstruction's own points byte for byte. Relative paths start at the
+// dataset folder. A no-op when no scan is configured.
+ColmapPoints3D apply_lidar_seed(const std::string& dataset_dir,
+                                const DatasetParserConfig& cfg,
+                                const ColmapPoints3D& points);
+
+// Frames per camera from the capture's `manifest.txt` (found beside the camera
+// folders or one level down), which outranks the parsed records: it counts what
+// was captured, not what a partial reconstruction kept. Empty when absent.
+std::map<std::string, int64_t> read_camera_manifest(const std::string& dataset_dir);
 
 // Stray cameras past this many median distances (a failed registration
 // 1700x out on a RealityScan export) are kept but set no scale. Must match

@@ -870,6 +870,11 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
     else if (fmt.points3D == ColmapFmt::Text)
         points = read_points3D_text(recon_dir);
 
+    // Fusion happens here, not after centering: the scan is in the source
+    // frame, and `read_seed_pointcloud` above may already have replaced the
+    // reconstruction's points.
+    if (!cfg.lidar_seed.empty()) points = dsparse::apply_lidar_seed(dataset_dir, cfg, points);
+
     // ---- Centering, over ALL post-outlier frames and every point, while
     // both are still double --------------------------------------------------
     const auto [center_mode, center] =
@@ -918,6 +923,7 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
     ds.edited_in_place = has_edit_originals(recon_dir);
     ds.camera_models.reserve(N);
     ds.camera_distortions.reserve(N);
+    ds.camera_ids.reserve(N);
     ds.image_filenames.reserve(N);
     ds.widths.reserve(N);
     ds.heights.reserve(N);
@@ -930,6 +936,7 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
     // physical camera, and a fitted one costs a least-squares solve.
     std::map<int32_t, BakedIntrins> baked;
     std::map<std::string, FitReport> fit_reports;
+    std::map<int32_t, int32_t> camera_slot;   // COLMAP camera id -> 0-based slot
     bool any_redistort = false;
     for (const auto& [id, cam] : cameras) {
         BakedIntrins bi = bake_colmap_intrins(cam);
@@ -938,6 +945,7 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
             fit_colmap_source(cam, bi, fit_reports);
             any_redistort |= (bi.source.source_model >= 0);
         }
+        camera_slot.emplace(id, (int32_t)camera_slot.size());
         baked.emplace(id, bi);
     }
     print_fit_reports(fit_reports);
@@ -996,6 +1004,8 @@ ParsedDataset parse_colmap_dataset(const std::string& dataset_dir,
         ds.camera_models.push_back((int32_t)bi.model);
         ds.camera_distortions.push_back((int32_t)bi.distortion);
         if (any_redistort) ds.redistort[j] = bi.source;
+
+        ds.camera_ids.push_back(camera_slot.at(im.camera_id));
 
         for (int k = 0; k < 12; k++) ds.c2w[j*12 + k] = (float)c2w_all[i*12 + k];
     }

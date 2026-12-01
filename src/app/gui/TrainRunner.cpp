@@ -150,7 +150,8 @@ void TrainRunner::release_engine() {
     engine_reset();
 }
 
-void TrainRunner::load_dataset(const TrainConfig& cfg, const std::string& preset) {
+void TrainRunner::load_dataset(const TrainConfig& cfg, const std::string& preset,
+                               const std::set<std::string>& touched) {
     shutdown();
     _engine_ready = false;
     {
@@ -160,6 +161,7 @@ void TrainRunner::load_dataset(const TrainConfig& cfg, const std::string& preset
     _session.reset(new TrainerSession());
     _session->cfg = cfg;
     _session->preset = preset;
+    _session->explicit_flags = touched;
     _session->log_fn = [this](const std::string& s) { push_log(s); };
     _phase = Phase::Loading;
     TrainerSession* s = _session.get();
@@ -177,7 +179,8 @@ void TrainRunner::load_dataset(const TrainConfig& cfg, const std::string& preset
 }
 
 void TrainRunner::start_training(const TrainConfig& cfg, const std::string& preset,
-                                 const std::string& run_log) {
+                                 const std::string& run_log,
+                                 const std::set<std::string>& touched) {
     shutdown();
     _engine_ready = false;
     {
@@ -191,6 +194,7 @@ void TrainRunner::start_training(const TrainConfig& cfg, const std::string& pres
     _session.reset(new TrainerSession());
     _session->cfg = cfg;
     _session->preset = preset;
+    _session->explicit_flags = touched;
     _session->run_log = run_log;
     _session->app_version = SS_VERSION;
     _session->log_fn = [this](const std::string& s) { push_log(s); };

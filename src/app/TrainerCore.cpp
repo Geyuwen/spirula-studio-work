@@ -18,6 +18,7 @@
 #include "checkpoint/SplatPly.h"
 #include "core/AtomicFile.h"
 #include "core/Similarity.h"
+#include "config/BudgetTier.h"
 #include "config/TrainConfigJson.h"
 #include "core/ColorSpace.h"
 #include "core/ImageFile.h"
@@ -443,7 +444,25 @@ SeedSplats seed_splats_from_ply(const std::string& path, const TrainConfig& cfg,
 
     std::vector<int64_t> pick((size_t)src.num);
     std::iota(pick.begin(), pick.end(), (int64_t)0);
-    if (src.num > cfg.cap_max) {
+    // An --init-ply entry is hand-built, so the same occupancy test that guards
+    // the dataset points has to guard it too: a warm start whose discs sit in a
+    // cavity is still a warm start in a cavity.
+    std::pair<long long, long long> dropped_from_ply{-1, -1};
+    if (occ_grid_loaded() && cfg.occ_filter_seeds) {
+        const size_t before = pick.size();
+        pick.erase(std::remove_if(pick.begin(), pick.end(),
+                                  [&](int64_t j) {
+                                      return occ_grid_deep_empty(
+                                          src.means[(size_t)j*3 + 0],
+                                          src.means[(size_t)j*3 + 1],
+                                          src.means[(size_t)j*3 + 2],
+                                          cfg.occ_neighborhood_radius);
+                                  }),
+                   pick.end());
+        if (pick.size() != before)
+            dropped_from_ply = {(long long)before, (long long)pick.size()};
+    }
+    if ((int64_t)pick.size() > cfg.cap_max) {
         // Faintest out first, as checkpoint adaptation does (checkpoint/Adapt.h).
         std::partial_sort(pick.begin(), pick.begin() + cfg.cap_max, pick.end(),
                           [&](int64_t a, int64_t b) {
@@ -465,6 +484,8 @@ SeedSplats seed_splats_from_ply(const std::string& path, const TrainConfig& cfg,
 
     SeedSplats s;
     s.num = num;
+    s.occ_before = dropped_from_ply.first;
+    s.occ_after = dropped_from_ply.second;
     s.means.assign((size_t)cap * 3, 0.f);
     s.quats.assign((size_t)cap * 4, 0.f);
     s.scales.assign((size_t)cap * 3, 0.f);
@@ -1269,6 +1290,8 @@ void TrainerSession::load_dataset() {
     DatasetParserConfig pcfg;
     pcfg.recon_dir            = cfg.colmap_recon_dir;
     pcfg.seed_pointcloud      = parser_seed(cfg.seed_pointcloud);
+    pcfg.lidar_seed           = cfg.lidar_seed;
+    pcfg.lidar_seed_voxel     = cfg.lidar_seed_voxel;
     pcfg.image_dir            = cfg.image_dir;
     pcfg.mask_dir             = cfg.mask_dir;
     pcfg.depth_dir            = cfg.depth_dir;
@@ -1292,6 +1315,18 @@ void TrainerSession::load_dataset() {
     pcfg.metashape_ply           = cfg.metashape_ply;
     pcfg.metashape_psx           = cfg.metashape_psx;
     ds = parse_dataset(cfg.data, pcfg, cfg.data_format);
+
+    // Size the budget from the data before anything reads cap_max or
+    // num_iterations: a queue of datasets of unknown size is the case this
+    // exists for, and the parse is the first point the frame count is known.
+    std::string budget_tier;
+    int64_t budget_frames = 0;
+    if (train_apply_budget_tier(cfg, ds, explicit_flags, &budget_tier, &budget_frames))
+        log(lfmt(lmsg::budget_tier,
+                 {budget_tier, (long long)budget_frames,
+                  (long long)ds.image_filenames.size(), (long long)cfg.cap_max,
+                  (long long)cfg.num_iterations}));
+
     roi.reset();
     apply_partition_config(ds);
     load_region();
@@ -1568,6 +1603,72 @@ void TrainerSession::setup_engine_steps() {
             throw std::runtime_error(lfmt(lmsg::eval_lpips_missing, {std::string(e.what())}));
         }
     }
+
+    // ---- Occupancy grid -------------------------------------------------
+    // A missing grid is fatal for the same reason a missing ground mesh is:
+    // a seed filter that rejects nothing looks exactly like one that works.
+    if (!cfg.occ_grid.empty()) {
+        fs::path op(cfg.occ_grid);
+        if (op.is_relative()) op = fs::path(cfg.data) / op;
+        if (!occ_grid_load(op.string()))
+            throw std::runtime_error("--occ-grid: cannot read " + op.string() +
+                                     " (make it with tools/make_occ_grid.py)");
+        log(lfmt(lmsg::occ_grid_on, {op.string()}));
+    }
+
+    // Filter the dataset's points once, before anything reads them, so a
+    // point the mesh does not cover never becomes a splat at all.
+    if (occ_grid_loaded() && cfg.occ_filter_seeds && !ds.points.xyz.empty()) {
+        const int64_t before = ds.points.num();
+        std::vector<double> keep_xyz;
+        std::vector<uint8_t> keep_rgb;
+        keep_xyz.reserve(ds.points.xyz.size());
+        keep_rgb.reserve(ds.points.rgb.size());
+        for (int64_t i = 0; i < before; i++) {
+            const float x = (float)ds.points.xyz[i*3 + 0];
+            const float y = (float)ds.points.xyz[i*3 + 1];
+            const float z = (float)ds.points.xyz[i*3 + 2];
+            if (occ_grid_deep_empty(x, y, z, cfg.occ_neighborhood_radius)) continue;
+            keep_xyz.insert(keep_xyz.end(), {ds.points.xyz[i*3 + 0],
+                                             ds.points.xyz[i*3 + 1],
+                                             ds.points.xyz[i*3 + 2]});
+            keep_rgb.insert(keep_rgb.end(), {ds.points.rgb[i*3 + 0],
+                                             ds.points.rgb[i*3 + 1],
+                                             ds.points.rgb[i*3 + 2]});
+        }
+        ds.points.xyz.swap(keep_xyz);
+        ds.points.rgb.swap(keep_rgb);
+        log(lfmt(lmsg::occ_points_dropped,
+                 {(long long)before, (long long)ds.points.num(),
+                  (long long)(before - ds.points.num())}));
+    }
+
+    // ---- Ground projection ---------------------------------------------
+    // Relative to the dataset, so a run directory stays portable. Unreadable
+    // is fatal: doing nothing looks exactly like working.
+    if (!cfg.ground_mesh.empty()) {
+        fs::path gp(cfg.ground_mesh);
+        if (gp.is_relative()) gp = fs::path(cfg.data) / gp;
+        if (!ground_grid_load(gp.string()))
+            throw std::runtime_error("--ground-mesh: cannot read " + gp.string() +
+                                     " (make it with tools/make_ground_grid.py)");
+        _ground_every = std::max(0, cfg.ground_project_every);
+        _ground_start = std::max(0, cfg.ground_project_start_iter);
+        _occ_snap_every = std::max(0, cfg.occ_snap_every);
+        _occ_snap_start = std::max(0, cfg.occ_snap_start_iter);
+        _occ_snap_ring  = std::max(1, cfg.occ_snap_max_ring);
+        _ground_stop = cfg.ground_project_stop_iter > 0
+            ? cfg.ground_project_stop_iter : cfg.num_iterations + 1;
+        _ground_snap = std::max(0.0f, cfg.ground_snap_radius);
+        _ground_thin = std::max(0.0f, cfg.ground_thin_max);
+        _ground_fade = std::clamp(cfg.ground_fade, 0.0f, 1.0f);
+        log(lfmt(lmsg::ground_projection_on,
+                 {gp.string(), (long long)_ground_every, (long long)_ground_start,
+                  (long long)_ground_stop, (double)_ground_snap, (double)_ground_thin}));
+    }
+    _occ_snap_every = std::max(0, cfg.occ_snap_every);
+    _occ_snap_start = std::max(0, cfg.occ_snap_start_iter);
+    _occ_snap_ring  = std::max(1, cfg.occ_snap_max_ring);
 
     // ---- Output dir ----------------------------------------------------
     if (!out_dir_override.empty()) {
@@ -1897,6 +1998,9 @@ SeedSplats TrainerSession::seed_world(const ColorResolution& color) {
     const std::string ply = find_splat_ply(cfg.init_ply).first;
     SeedSplats s = seed_splats_from_ply(ply, cfg, color);
     const int64_t from_ply = s.num;
+    if (s.occ_before >= 0)
+        log(lfmt(lmsg::occ_ply_dropped,
+                 {s.occ_before, s.occ_before - s.occ_after}));
     if (cfg.init_ply_add_points) append_point_seeds(s, ds.points, cfg, color, &post);
     log(lfmt(lmsg::seeded_from_ply,
              {ply, (long long)from_ply, (long long)(s.num - from_ply)}));
@@ -2287,6 +2391,26 @@ void TrainerSession::train_steps(const TrainerCallbacks& cb) {
             if (kernels_timed) sample.timed = engine_dispatch_timing_read(sample.gpu);
             traced.reg_kind = engine_pca_reg_take_timing(traced.reg, reg_splats, reg_probed)
                                   ? (reg_probed ? 1 : 2) : 0;
+            // The ground projection rewrites centres and the thin axis in place.
+            // It runs under the same lock as the step so a viewer render or a
+            // checkpoint never sees a half-projected scene.
+            if (_occ_snap_every > 0 && step >= _occ_snap_start &&
+                step % _occ_snap_every == 0) {
+                const int64_t moved = engine_occ_snap(
+                    engine_get_cur_num_splats(), cfg.occ_neighborhood_radius, _occ_snap_ring);
+                _occ_moved_total += moved;
+                if (moved > 0) losses["occ_moved"] = (float)moved;
+            }
+            if (_ground_every > 0 && step >= _ground_start && step < _ground_stop &&
+                step % _ground_every == 0) {
+                const int64_t moved = engine_ground_project(
+                    engine_get_cur_num_splats(), _ground_snap, _ground_thin,
+                    cfg.ground_align, _ground_fade);
+                if (moved > 0) {
+                    _ground_total += moved;
+                    losses["ground_moved"] = float(moved);
+                }
+            }
             _live_splats = engine_get_cur_num_splats();
             data_wait_s = engine_take_data_wait_seconds();
         }
@@ -2573,6 +2697,11 @@ void TrainerSession::eval(const std::function<void(const EvalProgress&)>& on_pro
     DatasetParserConfig pcfg;
     pcfg.recon_dir            = cfg.colmap_recon_dir;
     pcfg.seed_pointcloud      = parser_seed(cfg.seed_pointcloud);
+    // The eval side must fuse the same scan: the seed cloud is what the
+    // reconstruction's normalization is derived from, and a different seed
+    // moves every camera.
+    pcfg.lidar_seed           = cfg.lidar_seed;
+    pcfg.lidar_seed_voxel     = cfg.lidar_seed_voxel;
     pcfg.image_dir            = cfg.image_dir;
     pcfg.mask_dir             = cfg.mask_dir;
     pcfg.depth_dir            = cfg.depth_dir;

@@ -794,6 +794,7 @@ ParsedDataset parse_nerfstudio_meta(const JsonValue& meta,
         }
 
         ds.camera_models.push_back((int32_t)model);
+        ds.camera_ids.push_back(-1);
         ds.image_filenames.push_back(F.abs);
         ds.widths.push_back((int32_t)W);
         ds.heights.push_back((int32_t)H);

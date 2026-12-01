@@ -813,3 +813,28 @@ CheckpointSubmission engine_try_save_checkpoint_async(
 
 // Requires seeded world buffers and initialized appearance channels; returns the saved step.
 int engine_load_checkpoint(std::string input_dir, bool restore_projective_depth = true);
+
+// --- Occupancy grid (EngineOcc.cpp, docs/notes/ground-projection.md) ---
+//
+// Cells the mesh does not cover. Splats are kept out of them at seeding time,
+// and the densifier refuses to place a candidate inside one.
+bool occ_grid_loaded();
+bool occ_grid_load(const std::string& path);
+bool occ_grid_deep_empty(float px, float py, float pz, float radius);
+int64_t engine_occ_snap(int64_t num_splats, float radius, int max_ring);
+
+// --- Ground projection; docs/notes/ground-projection.md ---
+//
+// Splats inside the grid's footprint are projected onto it every
+// --ground-project-every steps, once a grid has been loaded.
+bool ground_grid_load(const std::string& path);
+bool ground_grid_loaded();
+
+// Pull centres onto the surface (within `snap_radius`), clamp the thinnest axis
+// to `thin_max`, and turn discs to face it when `align`. `fade` scales both, so
+// 1.0 is a full snap and 0.5 leaves half the offset. Returns splats moved.
+int64_t engine_ground_project(int64_t num_splats,
+                              float snap_radius,
+                              float thin_max,
+                              bool align,
+                              float fade);

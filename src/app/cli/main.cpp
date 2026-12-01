@@ -530,6 +530,9 @@ int spirula_train_main(int argc, char** argv) {
         TrainerSession session;
         session.cfg = cfg;
         session.preset = preset;
+        // The parsed frame count decides the quality tier when the user left it
+        // on auto, and expanding that tier must not disturb what they set here.
+        session.explicit_flags = seen;
         session.run_log = log_file.string();
         session.app_version = SS_VERSION;
         session.log_fn = [&run_log](const std::string& s) {

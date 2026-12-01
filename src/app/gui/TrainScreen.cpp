@@ -77,7 +77,7 @@ void GuiApp::launch_training(const TrainConfig& cfg, const std::string& preset) 
     set_ss_env("UNREG_LOG", "");
     write_run_settings(_train_log);
     _train_clock = ProgressClock{};
-    _runner.start_training(cfg, preset, log_file.string());
+    _runner.start_training(cfg, preset, log_file.string(), _cfg_ui.touched);
 }
 
 void GuiApp::start_training() {

@@ -27,6 +27,7 @@
 #include <mutex>
 #include <optional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,8 @@ struct SeedSplats {
     // [cap, K, 3], K = ColorBasis{sh_degree, sb_lobes}.coeffs(): zero bands,
     // then lobes seeded by core/SphericalBeta.h.
     std::vector<float> features_sh;
+    long long occ_before = -1;  // occupancy filter: seeds before / after, -1 = not run
+    long long occ_after = -1;
 };
 
 SeedSplats seed_splats(const ColmapPoints3D& pts, const TrainConfig& cfg,
@@ -224,6 +227,10 @@ public:
     // Inputs. Set before check_config().
     TrainConfig cfg;
     std::string preset = "3dgs";
+    // Flags the front end's user set by hand: what a macro must not overwrite,
+    // carried in so that a budget keyed on the parsed frame count can expand
+    // without disturbing them. docs/notes/quality-from-frames.md.
+    std::set<std::string> explicit_flags;
     // Human-readable progress/warning messages. Default (unset) = stdout.
     std::function<void(const std::string&)> log_fn;
 
@@ -400,6 +407,19 @@ private:
     OomRisk _warned_risk = OomRisk::Low;
     size_t _sh_bytes = 0;          // observe_memory's, refreshed once a window
     std::unique_ptr<std::FILE, int (*)(std::FILE*)> _forecast_dump{nullptr, std::fclose};
+    // Ground projection schedule and shape, resolved from the config once in
+    // setup_engine(); _ground_every == 0 when no grid was loaded.
+    int   _occ_snap_every = 0;   // 0 disables the empty-cell sweep
+    int   _occ_snap_start = 0;
+    int   _occ_snap_ring  = 4;
+    int64_t _occ_moved_total = 0;
+    int   _ground_every = 0;
+    int   _ground_start = 0;
+    int   _ground_stop = 0;
+    float _ground_snap = 0.0f;
+    float _ground_thin = 0.0f;
+    float _ground_fade = 1.0f;
+    int64_t _ground_total = 0;
 };
 
 }  // namespace spirula

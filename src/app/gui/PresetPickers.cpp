@@ -165,7 +165,7 @@ void GuiApp::apply_preset(const std::string& preset) {
     _cfg_ui.touched.clear();
     if (!_cfg.data.empty()) {
         detach_session_views();
-        _runner.load_dataset(_cfg, _preset);
+        _runner.load_dataset(_cfg, _preset, _cfg_ui.touched);
     }
 }
 
@@ -202,7 +202,7 @@ void GuiApp::apply_user_preset(const TrainPreset& p) {
     _cfg_ui.touched = p.touched;
     if (!_cfg.data.empty()) {
         detach_session_views();
-        _runner.load_dataset(_cfg, _preset);
+        _runner.load_dataset(_cfg, _preset, _cfg_ui.touched);
     }
 }
 

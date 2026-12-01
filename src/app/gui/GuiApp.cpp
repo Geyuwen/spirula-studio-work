@@ -579,7 +579,7 @@ void GuiApp::frame() {
         if (!_cfg.data.empty()) {
             log(dmsg::log_dataset_settings_changed.get());
             detach_session_views();
-            _runner.load_dataset(_cfg, _preset);
+            _runner.load_dataset(_cfg, _preset, _cfg_ui.touched);
         }
     }
 

@@ -143,6 +143,8 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(std::string, metashape_ply, "", "dataset", "advanced", "<data>/<file>.ply") \
     X(std::string, metashape_psx, "", "dataset", "advanced", "<data>/<file>.psx") \
     X(std::string, seed_pointcloud, "", "dataset", "basic", "<data>/<file>.ply") \
+    X(std::string, lidar_seed, "", "dataset", "advanced", "<file>.pcd")        \
+    X(float, lidar_seed_voxel, 0.05f, "dataset", "advanced", "")               \
     X(std::string, init_ply, "", "dataset", "basic", "<file>.ply")           \
     X(bool, init_ply_add_points, false, "dataset", "advanced", "")           \
     X(std::string, partition, "", "dataset", "advanced", "<file>.json")      \
@@ -210,6 +212,7 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
                                                                              \
     /* ==== detail -- how many splats there are and where they go ==== */    \
     X(std::string, quality, "medium", "detail", "basic", "low|medium|high|ultra") \
+    X(std::string, camera_budget, "auto", "detail", "basic", "auto|low|medium|high|ultra") \
     X(int, cap_max, 1000000, "detail", "basic", "")                          \
     X(std::string, distraction_robustness, "off", "detail", "basic", "off|mild|strong") \
     X(float, min_init_fraction, 0.1f, "detail", "basic", "")                 \
@@ -305,6 +308,20 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, pca_reg_transparency_weight, 0.0f, "geometry", "expert", "")  \
     X(std::string, pca_reg_covariance, "centers", "geometry", "expert", "centers|opacity-centers|gaussian-mixture") \
     X(bool, pca_reg_scale_agnostic, true, "geometry", "expert", "")       \
+    X(std::string, occ_grid, "", "geometry", "advanced", "")              \
+    X(float, occ_neighborhood_radius, 0.1f, "geometry", "advanced", "")    \
+    X(bool, occ_filter_seeds, true, "geometry", "advanced", "")            \
+    X(int, occ_snap_every, 500, "geometry", "advanced", "")                \
+    X(int, occ_snap_start_iter, 0, "geometry", "advanced", "")             \
+    X(int, occ_snap_max_ring, 4, "geometry", "advanced", "")               \
+    X(std::string, ground_mesh, "", "geometry", "basic", "")               \
+    X(int, ground_project_every, 500, "geometry", "advanced", "")            \
+    X(int, ground_project_start_iter, 2000, "geometry", "advanced", "")     \
+    X(int, ground_project_stop_iter, 12500, "geometry", "advanced", "")     \
+    X(float, ground_snap_radius, 0.10f, "geometry", "advanced", "")         \
+    X(float, ground_thin_max, 0.012f, "geometry", "advanced", "")           \
+    X(bool, ground_align, true, "geometry", "advanced", "")                 \
+    X(float, ground_fade, 1.0f, "geometry", "advanced", "")                 \
                                                                              \
     /* ==== shape -- keeping individual splats compact and well behaved ==== */ \
     X(float, opacity_reg, 0.01f, "shape", "basic", "")                      \
@@ -572,6 +589,16 @@ inline bool train_apply_preset(TrainConfig& c, const std::string& name) {
 }
 
 
+// The splat budget and run length each --quality tier stands for. One table,
+// because a tier is only meaningful as a pair: raising the budget alone just
+// spends longer on splats that never get refined.
+inline void quality_budget(const std::string& quality, int64_t* cap, int* iterations) {
+    if (quality == "low")        { *cap = 200000;   *iterations = 15000; }
+    else if (quality == "high")  { *cap = 3000000;  *iterations = 50000; }
+    else if (quality == "ultra") { *cap = 10000000; *iterations = 80000; }
+    else                         { *cap = 1000000;  *iterations = 30000; }
+}
+
 // ===========================================================================
 // Macro options -- one basic flag that moves a handful of specialist ones
 // ===========================================================================
@@ -611,19 +638,11 @@ inline void train_resolve_macros(TrainConfig& c,
     // Splat budget and run length together: raising one without the other
     // just spends longer on splats that never get refined.
     if (c.quality != "medium" || explicit_flags.count("quality")) {
-        if (c.quality == "low") {
-            put("cap_max", c.cap_max, 200000);
-            put("num_iterations", c.num_iterations, 15000);
-        } else if (c.quality == "medium") {
-            put("cap_max", c.cap_max, 1000000);
-            put("num_iterations", c.num_iterations, 30000);
-        } else if (c.quality == "high") {
-            put("cap_max", c.cap_max, 3000000);
-            put("num_iterations", c.num_iterations, 50000);
-        } else if (c.quality == "ultra") {
-            put("cap_max", c.cap_max, 10000000);
-            put("num_iterations", c.num_iterations, 80000);
-        }
+        int64_t cap = c.cap_max;
+        int iters = c.num_iterations;
+        quality_budget(c.quality, &cap, &iters);
+        put("cap_max", c.cap_max, cap);
+        put("num_iterations", c.num_iterations, iters);
     }
 
     // Score the splat-placement error in a way that a person walking through

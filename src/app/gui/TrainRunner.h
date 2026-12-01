@@ -50,13 +50,17 @@ public:
     ~TrainRunner() { shutdown(); }
 
     // Async dataset preview (parse only; no GPU). Replaces the session.
-    void load_dataset(const TrainConfig& cfg, const std::string& preset);
+    // `touched` are the fields the user edited by hand: a budget keyed on the
+    // parsed frame count must leave them alone.
+    void load_dataset(const TrainConfig& cfg, const std::string& preset,
+                      const std::set<std::string>& touched = {});
 
     // Async full run with the final config (re-parses the dataset so any
     // dataparser option changes apply). Replaces the session -- the caller
     // must detach viewers from the previous one first. run.json names `run_log`.
     void start_training(const TrainConfig& cfg, const std::string& preset,
-                        const std::string& run_log = "");
+                        const std::string& run_log = "",
+                        const std::set<std::string>& touched = {});
 
     void set_paused(bool p);
     bool paused() const;

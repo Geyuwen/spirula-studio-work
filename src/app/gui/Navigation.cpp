@@ -84,7 +84,7 @@ void GuiApp::open_dataset(std::string dir, std::string image_dir,
     reset_dataset_preview();
     close_source_preview();
     _parse_dirty = false;
-    _runner.load_dataset(_cfg, _preset);
+    _runner.load_dataset(_cfg, _preset, _cfg_ui.touched);
     go_to(Screen::Train);
 }
 

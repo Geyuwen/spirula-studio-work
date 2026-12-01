@@ -1765,6 +1765,66 @@ SS_MSG(parsed_dataset,
 
 // {0} the --init-ply file, {1} its splats after the cap, {2} seeds the
 // dataset's point cloud added on top (0 without --init-ply-add-points).
+SS_MSG(ground_projection_on,
+    EN("Ground projection on: {0} every {1} steps from {2} to {3}, snap {4} m, thin cap {5} m"),
+    JA("床面投影を有効化: {0}、{1} ステップごと、{2}〜{3}、スナップ {4} m、薄軸上限 {5} m"),
+    ZH_HANS("地面投影已启用：{0}，每 {1} 步，从 {2} 到 {3}，吸附 {4} 米，薄轴上限 {5} 米"),
+    ZH_HANT("地面投影已啟用：{0}，每 {1} 步，從 {2} 到 {3}，吸附 {4} 公尺，薄軸上限 {5} 公尺"),
+    KO("바닥 투영 켜짐: {0}, {1} 스텝마다, {2}부터 {3}까지, 스냅 {4} m, 얇은 축 상한 {5} m"),
+    DE("Bodenprojektion an: {0}, alle {1} Schritte von {2} bis {3}, Snap {4} m, Dünnachsen-Grenze {5} m"),
+    FR("Projection du sol active : {0}, tous les {1} pas de {2} à {3}, accroche {4} m, plafond du petit axe {5} m"),
+    ES("Proyección del suelo activa: {0}, cada {1} pasos de {2} a {3}, ajuste {4} m, tope del eje fino {5} m"),
+    PT("Projeção do piso ativa: {0}, a cada {1} passos de {2} a {3}, encaixe {4} m, limite do eixo fino {5} m"),
+    IT("Proiezione del pavimento attiva: {0}, ogni {1} passi da {2} a {3}, aggancio {4} m, tetto dell'asse sottile {5} m"),
+    NL("Vloerprojectie aan: {0}, elke {1} stappen van {2} tot {3}, snap {4} m, dunne-asplafond {5} m"),
+    RU("Проекция пола включена: {0}, каждые {1} шагов с {2} по {3}, привязка {4} м, предел тонкой оси {5} м"),
+    TR("Zemin yansıtması açık: {0}, her {1} adımda, {2} ile {3} arası, yapıştırma {4} m, ince eksen sınırı {5} m"));
+
+SS_MSG(occ_grid_on,
+    EN("Occupancy grid on: {0}; splats stay out of the cells the mesh misses"),
+    JA("占有グリッドを有効化: {0}。メッシュのないセルにはスプラットを置きません"),
+    ZH_HANS("占用网格已启用：{0}；网格未覆盖的体素不生成高斯"),
+    ZH_HANT("佔用網格已啟用：{0}；網格未覆蓋的體素不生成高斯"),
+    KO("점유 격자 켜짐: {0}; 메시가 없는 셀에는 스플랫을 두지 않습니다"),
+    DE("Belegungsraster an: {0}; Splats bleiben aus den Zellen, die das Mesh nicht abdeckt"),
+    FR("Grille d'occupation active : {0} ; aucun splat dans les cellules que le maillage ne couvre pas"),
+    ES("Rejilla de ocupación activa: {0}; ningún splat en las celdas que la malla no cubre"),
+    PT("Grade de ocupação ativa: {0}; nenhum splat nas células que a malha não cobre"),
+    IT("Griglia di occupazione attiva: {0}; nessuno splat nelle celle non coperte dalla mesh"),
+    NL("Bezettingsraster aan: {0}; geen splats in cellen die het mesh niet dekt"),
+    RU("Сетка занятости включена: {0}; сплаты не попадают в ячейки, которые сетка не покрывает"),
+    TR("Doluluk ızgarası açık: {0}; ağın kapsamadığı hücrelere splat konmaz"));
+
+SS_MSG(occ_points_dropped,
+    EN("Occupancy grid dropped {2} of {0} dataset points; {1} seeded"),
+    JA("占有グリッドによりデータセット点 {0} 中 {2} を除外、{1} を初期化に使用"),
+    ZH_HANS("占用网格从 {0} 个数据点中剔除 {2} 个，用 {1} 个初始化"),
+    ZH_HANT("佔用網格從 {0} 個資料點中剔除 {2} 個，用 {1} 個初始化"),
+    KO("점유 격자가 데이터 점 {0}개 중 {2}개를 제외하고 {1}개로 초기화"),
+    DE("Belegungsraster verwarf {2} von {0} Datenpunkten; {1} initialisieren"),
+    FR("La grille a écarté {2} points sur {0} ; {1} servent à initialiser"),
+    ES("La rejilla descartó {2} de {0} puntos; {1} inicializan"),
+    PT("A grade descartou {2} de {0} pontos; {1} inicializam"),
+    IT("La griglia ha scartato {2} punti su {0}; {1} inizializzano"),
+    NL("Raster verwierp {2} van {0} punten; {1} initialiseren"),
+    RU("Сетка отбросила {2} из {0} точек; {1} идут на инициализацию"),
+    TR("Izgara {0} noktadan {2} tanesini attı; {1} tanesi başlatıyor"));
+
+SS_MSG(occ_ply_dropped,
+    EN("Occupancy grid dropped {1} of {0} --init-ply splats"),
+    JA("占有グリッドにより --init-ply の {0} スプラット中 {1} を除外"),
+    ZH_HANS("占用网格从 {0} 个 --init-ply 泼溅中剔除 {1} 个"),
+    ZH_HANT("佔用網格從 {0} 個 --init-ply 潑濺中剔除 {1} 個"),
+    KO("점유 격자가 --init-ply 스플랫 {0}개 중 {1}개를 제외"),
+    DE("Belegungsraster verwarf {1} von {0} --init-ply-Splats"),
+    FR("La grille a écarté {1} splats --init-ply sur {0}"),
+    ES("La rejilla descartó {1} de {0} splats --init-ply"),
+    PT("A grade descartou {1} de {0} splats --init-ply"),
+    IT("La griglia ha scartato {1} splat --init-ply su {0}"),
+    NL("Raster verwierp {1} van {0} --init-ply-splats"),
+    RU("Сетка отбросила {1} из {0} сплатов --init-ply"),
+    TR("Izgara {0} --init-ply splatından {1} tanesini attı"));
+
 SS_MSG(seeded_from_ply,
     EN("Seeded from {0}: {1} splats from the PLY, {2} from the point cloud"),
     JA("{0} から初期化しました。PLY のスプラット {1}、点群から {2}"),
@@ -2231,6 +2291,32 @@ SS_MSG(vram_forecast_warn,
     NL("Waarschuwing: de training kan zonder GPU-geheugen komen te zitten.\n- Verwachte piek: {0} ± {1} GiB   vrij voor training: {2} GiB   kans: {3}%.\n- Verlaag --cap-max of sluit andere programma's die de GPU gebruiken."),
     RU("Предупреждение: обучению может не хватить видеопамяти.\n- Ожидаемый пик: {0} ± {1} ГиБ   доступно для обучения: {2} ГиБ   вероятность нехватки: {3} %.\n- Уменьшите --cap-max или закройте другие программы, использующие GPU."),
     TR("Uyarı: eğitimin GPU belleği yetmeyebilir.\n- Beklenen tepe: {0} ± {1} GiB   eğitim için boş: {2} GiB   yetmeme olasılığı: %{3}.\n- --cap-max değerini düşürün ya da GPU kullanan diğer programları kapatın."));
+
+SS_MSG(budget_tier,
+    EN("Budget tier {0}: {1} frames on the busiest camera (of {2} images) "
+       "-> cap {3}, {4} iterations"),
+    JA("バジェット段階 {0}: 最も多いカメラで {1} フレーム（全 {2} 枚）"
+       "→ cap {3}、{4} 反復"),
+    ZH_HANS("档位 {0}：最忙相机 {1} 帧（共 {2} 张图）→ 高斯上限 {3}，{4} 次迭代"),
+    ZH_HANT("檔位 {0}：最忙相機 {1} 幀（共 {2} 張圖）→ 高斯上限 {3}，{4} 次迭代"),
+    KO("예산 단계 {0}: 가장 바쁜 카메라 {1}프레임(전체 {2}장) "
+       "→ cap {3}, {4}회 반복"),
+    DE("Budget-Stufe {0}: {1} Bilder auf der meistgenutzten Kamera (von {2}) "
+       "→ cap {3}, {4} Iterationen"),
+    FR("Palier de budget {0} : {1} images sur la caméra la plus utilisée "
+       "(sur {2}) → cap {3}, {4} itérations"),
+    ES("Nivel de presupuesto {0}: {1} imágenes en la cámara más usada "
+       "(de {2}) → cap {3}, {4} iteraciones"),
+    PT("Nível de orçamento {0}: {1} imagens na câmara mais usada "
+       "(de {2}) → cap {3}, {4} iterações"),
+    IT("Livello di budget {0}: {1} immagini sulla fotocamera più usata "
+       "(su {2}) → cap {3}, {4} iterazioni"),
+    NL("Budgetniveau {0}: {1} beelden op de meest gebruikte camera "
+       "(van {2}) → cap {3}, {4} iteraties"),
+    RU("Уровень бюджета {0}: {1} кадров на самой занятой камере "
+       "(из {2}) → cap {3}, {4} итераций"),
+    TR("Bütçe kademesi {0}: en yoğun kamerada {1} kare ({2} görsel içinde) "
+       "→ cap {3}, {4} yineleme"));
 
 SS_MSG(partition_applied,
     EN("Partition part {0}: cameras {1} (core {2}, ring {3}), seed points {4}"),
