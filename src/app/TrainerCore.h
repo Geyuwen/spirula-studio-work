@@ -460,6 +460,11 @@ private:
     float _ground_snap = 0.0f;
     float _ground_thin = 0.0f;
     float _ground_fade = 1.0f;
+    float _ground_opacity = 0.0f;
+    float _ground_scale = 0.0f;
+    float _ground_grow = 0.0f;
+    float _ground_thin_op = 0.0f;
+    float _ground_thin_band = 0.30f;
     int64_t _ground_total = 0;
 };
 

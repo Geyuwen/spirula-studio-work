@@ -133,17 +133,46 @@ bool ground_grid_load(const std::string& path) {
 // One projection pass. `snap` pulls centres onto the mesh surface, `thin`
 // clamps the thinnest axis, `align` turns discs to face the surface.
 // Returns how many splats were moved.
+
+// One pixel's footprint on the floor, in metres. A disc smaller than this
+// covers part of a pixel and the floor reads as transparent: at 0.5 m camera
+// height that starts past 4 m. Nearest camera only, so this is a lower bound.
+float pixel_footprint(const float3& p, int64_t cam_count) {
+    if (cam_count <= 0) return 0.0f;
+    const auto& cs = engine().projective_centers_host;
+    if (cs.empty()) return 0.0f;
+    float best = 1e30f;
+    int64_t bi = 0;
+    const int64_t m = (int64_t)cs.size();
+    for (int64_t k = 0; k < m; ++k) {
+        const float dx = p.x - cs[k].x, dy = p.y - cs[k].y, dz = p.z - cs[k].z;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best) { best = d2; bi = k; }
+    }
+    const float dist = std::sqrt(best);
+    const float height = p.z - cs[bi].z;
+    if (height <= 0.0f || height > 4.0f) return 0.0f;   // below the camera only
+    const float fx = 800.0f;                             // this dataset's focal, in pixels
+    return dist * dist / (fx * height);
+}
+
 int64_t engine_ground_project(int64_t num_splats,
                               float snap_radius,
                               float thin_max,
                               bool align,
-                              float fade) {
+                              float fade,
+                              float opacity_min,
+                              float scale_min,
+                              float grow_mult,
+                              float thin_protect_opacity,
+                              float thin_protect_band) {
     if (!grid().loaded || num_splats <= 0) return 0;
 
     auto* means = engine().world.means.data_ptr();
     auto* quats = engine().world.quats.data_ptr();
     auto* scales = engine().world.scales.data_ptr();
-    if (!means || !quats || !scales) return 0;
+    auto* opac = engine().world.opacities.data_ptr();
+    if (!means || !quats || !scales || !opac) return 0;
     const int64_t n = std::min(num_splats, engine().cur_num_splats);
     if (n <= 0) return 0;
 
@@ -151,18 +180,37 @@ int64_t engine_ground_project(int64_t num_splats,
     std::vector<float3> hm(nn);
     std::vector<float4> hq(nn);
     std::vector<float3> hs(nn);
+    std::vector<float> ho(nn);
     backend::memcpy_sync(hm.data(), means, nn * sizeof(float3),
                          backend::MemcpyKind::DeviceToHost);
     backend::memcpy_sync(hq.data(), quats, nn * sizeof(float4),
                          backend::MemcpyKind::DeviceToHost);
     backend::memcpy_sync(hs.data(), scales, nn * sizeof(float3),
                          backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(ho.data(), opac, nn * sizeof(float),
+                         backend::MemcpyKind::DeviceToHost);
 
     const GroundGrid& g = grid();
+    const int64_t cam_n = (int64_t)engine().projective_centers_host.size();
     int64_t touched = 0;
     for (int64_t i = 0; i < n; ++i) {
         float h = 0.0f, nrm[3] = {0, 0, 1};
-        if (!g.at(hm[i].x, hm[i].y, h, nrm)) continue;
+        const bool covered = g.at(hm[i].x, hm[i].y, h, nrm);
+
+        // Fork tines float above the floor, so the snap radius misses them and
+        // opacity_reg fades them until they read as floor. Lift them back.
+        if (thin_protect_opacity > 0.0f && covered) {
+            const float above = hm[i].z - h;
+            if (above > snap_radius && above < thin_protect_band &&
+                occ_grid_loaded() &&
+                !occ_grid_deep_empty(hm[i].x, hm[i].y, hm[i].z, 0.0f)) {
+                const float cl = std::min(thin_protect_opacity, 0.995f);
+                const float want = std::log(cl / (1.0f - cl));
+                if (ho[i] < want) ho[i] = want;
+            }
+        }
+
+        if (!covered) continue;
 
         const float dz = h - hm[i].z;
         if (std::fabs(dz) > snap_radius) continue;
@@ -186,6 +234,50 @@ int64_t engine_ground_project(int64_t num_splats,
                 if (thin == 0) hs[i].x = want;
                 else if (thin == 1) hs[i].y = want;
                 else hs[i].z = want;
+            }
+        }
+        // Loss and shape regularisers both prefer a floor disc smaller and
+        // fainter than its surface: at 0.5 m one pixel spans 67 mm of floor at
+        // 5 m, so a shrunken disc stops covering pixels. Lift it back.
+        if (opacity_min > 0.0f || scale_min > 0.0f) {
+            const float* s = &hs[i].x;
+            int thin = 0;
+            if (s[1] < s[thin]) thin = 1;
+            if (s[2] < s[thin]) thin = 2;
+            // Stored opacities are logits, so the floor is compared there.
+            if (opacity_min > 0.0f) {
+                const float clamp = std::min(opacity_min, 0.995f);
+                const float want_logit = std::log(clamp / (1.0f - clamp));
+                if (ho[i] < want_logit) ho[i] = want_logit;
+            }
+            if (scale_min > 0.0f) {
+                const float want = std::log(scale_min);
+                for (int a = 0; a < 3; ++a) {
+                    if (a == thin) continue;
+                    if (s[a] < want) {
+                        if (a == 0) hs[i].x = want;
+                        else if (a == 1) hs[i].y = want;
+                        else hs[i].z = want;
+                    }
+                }
+            }
+            if (grow_mult > 0.0f) {
+                const float fp = pixel_footprint(hm[i], cam_n);
+                if (fp > 0.0f) {
+                    const float want = std::log(0.5f * grow_mult * fp);
+                    const float* s2 = &hs[i].x;
+                    int th2 = 0;
+                    if (s2[1] < s2[th2]) th2 = 1;
+                    if (s2[2] < s2[th2]) th2 = 2;
+                    for (int a = 0; a < 3; ++a) {
+                        if (a == th2) continue;
+                        if (s2[a] < want) {
+                            if (a == 0) hs[i].x = want;
+                            else if (a == 1) hs[i].y = want;
+                            else hs[i].z = want;
+                        }
+                    }
+                }
             }
         }
         if (align) {
@@ -236,6 +328,8 @@ int64_t engine_ground_project(int64_t num_splats,
     backend::memcpy_sync(quats, hq.data(), nn * sizeof(float4),
                          backend::MemcpyKind::HostToDevice);
     backend::memcpy_sync(scales, hs.data(), nn * sizeof(float3),
+                         backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(opac, ho.data(), nn * sizeof(float),
                          backend::MemcpyKind::HostToDevice);
     return touched;
 }

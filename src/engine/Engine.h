@@ -880,14 +880,19 @@ int64_t engine_occ_snap(int64_t num_splats, float radius, int max_ring);
 bool ground_grid_load(const std::string& path);
 bool ground_grid_loaded();
 
-// Pull centres onto the surface (within `snap_radius`), clamp the thinnest axis
-// to `thin_max`, and turn discs to face it when `align`. `fade` scales both, so
-// 1.0 is a full snap and 0.5 leaves half the offset. Returns splats moved.
+// Pull centres onto the surface, clamp the thinnest axis to `thin_max`, turn
+// discs to face it, lift opacity/radius to their floors, and with `grow_mult`
+// grow the in-plane radii to cover that many pixels of floor. Returns moved.
 int64_t engine_ground_project(int64_t num_splats,
                               float snap_radius,
                               float thin_max,
                               bool align,
-                              float fade);
+                              float fade,
+                              float opacity_min,
+                              float scale_min,
+                              float grow_mult,
+                              float thin_protect_opacity,
+                              float thin_protect_band);
 
 // The model a non-full checkpoint holds (the PLY's splats and the appearance
 // state), copied off the device without the optimizer, to put back later.
@@ -906,3 +911,4 @@ void engine_capture_model(EngineModelSnapshot& snap, int step, const std::string
                           double projected_device_peak);
 // Under engine_mutex. Throws when the buffers no longer match what was captured.
 void engine_restore_model(const EngineModelSnapshot& snap);
+
