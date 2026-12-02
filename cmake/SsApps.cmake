@@ -282,6 +282,14 @@ if(SS_BUILD_GUI)
         ${SS_ROOT}/assets/fonts/SpirulaUI-Regular.ttf
         ${CMAKE_BINARY_DIR}/app_generated/ui_font.h
         UiFont)
+    ss_embed_file(
+        ${SS_ROOT}/assets/fonts/SpirulaUI-Semibold.ttf
+        ${CMAKE_BINARY_DIR}/app_generated/ui_font_bold.h
+        UiFontBold)
+    ss_embed_file(
+        ${SS_ROOT}/assets/fonts/SpirulaMono-Regular.ttf
+        ${CMAKE_BINARY_DIR}/app_generated/ui_font_mono.h
+        UiFontMono)
     ss_cjk_faces()
 
     # The window icon X11 wants handed to it (GuiMain.cpp) and the one the
@@ -538,6 +546,15 @@ add_test(NAME subprocess_lifecycle_test COMMAND subprocess_lifecycle_test)
 set_tests_properties(subprocess_lifecycle_test PROPERTIES
     LABELS "cpu;headless" TIMEOUT 600)
 
+add_executable(early_stopping_test ${SS_SRC}/app/tests/early_stopping_test.cpp)
+target_include_directories(early_stopping_test PRIVATE ${SS_SRC})
+set_property(TARGET early_stopping_test PROPERTY CXX_STANDARD 17)
+target_compile_options(early_stopping_test PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:${SPLAT_CXX_FLAGS}>)
+add_test(NAME early_stopping_test COMMAND early_stopping_test)
+set_tests_properties(early_stopping_test PROPERTIES
+    LABELS "cpu;headless" TIMEOUT 15)
+
 if(NOT WIN32)
     add_executable(http_server_test
         ${SS_SRC}/app/tests/http_server_test.cpp
@@ -644,11 +661,12 @@ if(SS_BUILD_GUI)
         # The option table as the dataset panel reads it, against the real one.
         add_executable(sfm_options_test
             ${SS_SRC}/app/gui/tests/sfm_options_test.cpp
+            ${SS_SRC}/app/gui/SfmInProcess.cpp
             ${SS_SRC}/app/gui/SfmOptions.cpp)
         ss_configure_app(sfm_options_test)
         target_link_libraries(sfm_options_test PRIVATE ss_sfm)
         target_compile_definitions(sfm_options_test PRIVATE SS_TOOL_SFM=1)
-        add_test(NAME sfm_options_test COMMAND sfm_options_test)
+        add_test(NAME sfm_options_test COMMAND sfm_options_test $<TARGET_FILE:spirula>)
         set_tests_properties(sfm_options_test PROPERTIES LABELS "cpu;headless" TIMEOUT 30)
     endif()
 
@@ -685,6 +703,8 @@ if(SS_BUILD_GUI)
         ${SS_SRC}/app/gui/edit/EditDoc.cpp
         ${SS_SRC}/app/gui/edit/ElementGrid.cpp
         ${SS_SRC}/app/gui/edit/Selection.cpp
+        ${SS_SRC}/app/gui/Layout.cpp
+        ${SS_SRC}/app/gui/Icons.cpp
         ${SS_SRC}/app/gui/Automation.cpp
         ${SS_SRC}/app/AppPaths.cpp)
     ss_configure_app(distance_scale_test)
@@ -723,6 +743,7 @@ if(SS_BUILD_GUI)
         ${SS_SRC}/app/gui/SfmProgress.cpp
         ${SS_SRC}/app/gui/GlLoader.cpp
         ${SS_SRC}/app/gui/Layout.cpp
+        ${SS_SRC}/app/gui/Icons.cpp
         ${SS_SRC}/app/gui/Automation.cpp
         ${SS_SRC}/app/AppPaths.cpp
         ${SS_SRC}/app/FrameMask.cpp
