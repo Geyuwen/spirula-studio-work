@@ -1791,6 +1791,7 @@ void TrainerSession::setup_engine_steps() {
         _ground_opacity = std::clamp(cfg.ground_opacity_min, 0.0f, 0.995f);
         _ground_scale = std::max(0.0f, cfg.ground_scale_min);
         _ground_grow = std::max(0.0f, cfg.ground_grow_mult);
+        _ground_lock_thin = cfg.ground_lock_thin;
         _ground_thin_op = std::clamp(cfg.ground_thin_protect_opacity, 0.0f, 0.995f);
         _ground_thin_band = std::max(_ground_snap + 0.01f, cfg.ground_thin_protect_band);
         log(lfmt(lmsg::ground_projection_on,
@@ -2648,7 +2649,7 @@ void TrainerSession::train_steps(const TrainerCallbacks& cb) {
                     engine_get_cur_num_splats(), _ground_snap, _ground_thin,
                     cfg.ground_align, _ground_fade,
                     _ground_opacity, _ground_scale, _ground_grow,
-                    _ground_thin_op, _ground_thin_band);
+                    _ground_thin_op, _ground_thin_band, _ground_lock_thin);
                 if (moved > 0) {
                     _ground_total += moved;
                     losses["ground_moved"] = float(moved);

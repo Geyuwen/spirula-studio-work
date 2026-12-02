@@ -465,6 +465,7 @@ private:
     float _ground_grow = 0.0f;
     float _ground_thin_op = 0.0f;
     float _ground_thin_band = 0.30f;
+    bool  _ground_lock_thin = false;
     int64_t _ground_total = 0;
 };
 

@@ -6444,6 +6444,41 @@ SS_MSG(ground_thin_protect_band_help,
     RU("На какую высоту над полом действует нижний предел непрозрачности, в метрах. Держать ниже человеческого роста."),
     TR("Opaklık alt sınırının zeminden ne kadar yükseğe uzandığı (metre). İnsan boyunun altında tutun."));
 
+SS_MSG(ground_lock_thin,
+    EN("Lock disc thickness"), JA("円盤の厚みを固定"),
+    ZH_HANS("锁定盘厚"), ZH_HANT("鎖定盤厚"), KO("원판 두께 고정"),
+    DE("Scheibendicke sperren"), FR("Verrouiller l'épaisseur du disque"),
+    ES("Bloquear el grosor del disco"), PT("Travar a espessura do disco"),
+    IT("Blocca lo spessore del disco"), NL("Schijfdikte vastzetten"),
+    RU("Зафиксировать толщину диска"), TR("Disk kalınlığını kilitle"));
+SS_MSG(ground_lock_thin_help,
+    EN("Hold the thin axis at its cap instead of only stopping it from growing "
+       "past it. Keeps floor discs flat for the whole run."),
+    ZH_HANS("把薄轴固定在它的上限，而不是仅仅阻止它长过上限。整段训练里地面盘都保"
+            "持平的状态。"),
+    ZH_HANT("把薄軸固定在它的上限，而不是僅僅阻止它長過上限。整段訓練裡地面盤都保"
+            "持平扁的狀態。"),
+    JA("薄い軸を上限に固定し、上限を超えて伸びるのを止めるだけにしません。"
+       "訓練中ずっと床の円盤が平らなままです。"),
+    KO("얇은 축을 상한에 고정하고, 상한을 넘어 자라는 것만 막지 않습니다. "
+       "훈련 내내 바닥 원판이 평평하게 유지됩니다."),
+    DE("Die dünne Achse auf ihrer Obergrenze halten statt nur am Weiterwachsen "
+       "zu hindern. Hält Bodenscheiben über den ganzen Lauf flach."),
+    FR("Maintenir l'axe fin à son plafond au lieu de seulement l'empêcher de "
+       "croître. Garde les disques de sol plats sur tout l'entraînement."),
+    ES("Mantener el eje fino en su tope en lugar de solo evitar que crezca. "
+       "Mantiene los discos del suelo planos toda la ejecución."),
+    PT("Manter o eixo fino no teto em vez de apenas impedir que cresça. Mantém "
+       "os discos do piso planos durante todo o treino."),
+    IT("Tenere l'asse sottile al suo tetto invece di impedirgli solo di "
+       "crescere. Mantiene i dischi del pavimento piatti per tutto l'addestramento."),
+    NL("De dunne as op zijn plafond houden in plaats van alleen te verhinderen "
+       "dat hij verder groeit. Houdt vloerschijven het hele draaien vlak."),
+    RU("Держать тонкую ось на её пределе, а не только мешать ей расти дальше. "
+       "Диски пола остаются плоскими весь прогон."),
+    TR("İnce ekseni yalnızca büyümesini engellemek yerine sınırında tut. Zemin "
+       "diskleri tüm eğitim boyunca düz kalır."));
+
 
 
 

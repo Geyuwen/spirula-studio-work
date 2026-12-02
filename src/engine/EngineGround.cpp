@@ -165,7 +165,8 @@ int64_t engine_ground_project(int64_t num_splats,
                               float scale_min,
                               float grow_mult,
                               float thin_protect_opacity,
-                              float thin_protect_band) {
+                              float thin_protect_band,
+                              bool  lock_thin) {
     if (!grid().loaded || num_splats <= 0) return 0;
 
     auto* means = engine().world.means.data_ptr();
@@ -223,14 +224,17 @@ int64_t engine_ground_project(int64_t num_splats,
             hm[i].z += moved;
             ++touched;
         }
+        // Clamp means "do not grow past"; lock means "hold this value". On
+        // boxes2 a clamped disc crept 4 mm to 6 mm while its centre stayed
+        // pinned, which is a ball, not a disc.
         if (thin_max > 0.0f) {
-            // The thinnest stored axis is whichever log scale is smallest.
             const float* s = &hs[i].x;
             int thin = 0;
             if (s[1] < s[thin]) thin = 1;
             if (s[2] < s[thin]) thin = 2;
             const float want = std::log(thin_max);
-            if (s[thin] > want) {
+            const bool set_it = lock_thin || s[thin] > want;
+            if (set_it) {
                 if (thin == 0) hs[i].x = want;
                 else if (thin == 1) hs[i].y = want;
                 else hs[i].z = want;

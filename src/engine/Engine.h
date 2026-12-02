@@ -892,7 +892,8 @@ int64_t engine_ground_project(int64_t num_splats,
                               float scale_min,
                               float grow_mult,
                               float thin_protect_opacity,
-                              float thin_protect_band);
+                              float thin_protect_band,
+                              bool  lock_thin);
 
 // The model a non-full checkpoint holds (the PLY's splats and the appearance
 // state), copied off the device without the optimizer, to put back later.
