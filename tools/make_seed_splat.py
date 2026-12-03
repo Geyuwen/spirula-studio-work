@@ -88,6 +88,25 @@ def lookup_height(grid, xyz):
     return covered, np.where(covered, h, 0.0)
 
 
+def sample_floor(grid, spacing):
+    """One seed per `spacing` cell, on the surface, for every covered cell.
+
+    LiDAR only returns what the scanner saw, and the floor under a pallet or a
+    machine is shadowed, so the cloud alone leaves holes the projection then has
+    nothing to pull shut. The mesh already knows that surface.
+    """
+    nx, ny, x0, y0, dx, dy, cells = grid
+    h = cells["h"]
+    ii, jj = np.nonzero(np.isfinite(h))
+    x = x0 + (ii + 0.5) * dx
+    y = y0 + (jj + 0.5) * dy
+    nrm = np.stack([cells["nx"][ii, jj], cells["ny"][ii, jj], cells["nz"][ii, jj]], 1)
+    key = np.floor(np.stack([x, y], 1) / spacing).astype(np.int64)
+    _, uniq = np.unique(key, axis=0, return_index=True)
+    pick = np.sort(uniq)
+    return np.stack([x[pick], y[pick], h[ii, jj][pick]], 1), nrm[pick]
+
+
 def quat_from_z(normals):
     """Rotation taking local +z to the given normal, as (w, x, y, z)."""
     w = 1.0 + np.clip(normals[:, 2], -1.0, 1.0)
@@ -116,6 +135,10 @@ def main():
                     help="half-width of the flat floor band in metres (default 0.03)")
     ap.add_argument("--near-band", type=float, default=2.0,
                     help="height below which structure keeps the dense voxel (default 2.0)")
+    ap.add_argument("--floor-spacing", type=float, default=0.05,
+                    help="cell size for mesh-sampled floor seeds (default 0.05)")
+    ap.add_argument("--no-floor-fill", action="store_true",
+                    help="keep only LiDAR seeds, do not sample the mesh")
     args = ap.parse_args()
 
     xyz, nrm = read_pcd(args.cloud)
@@ -132,6 +155,11 @@ def main():
 
     grid = read_grid(args.grid)
     covered, h = lookup_height(grid, xyz)
+    # The floor band snaps to the mesh surface: a LiDAR return 25 mm above the
+    # floor is scanner noise, not a shelf, and leaving it there freezes a haze
+    # layer that the projection is then told not to move.
+    snap = covered & (np.abs(xyz[:, 2] - h) < args.floor_band)
+    xyz[snap, 2] = h[snap]
     dz = xyz[:, 2] - h
 
     voxel = np.full(len(xyz), 0.10)
@@ -150,13 +178,24 @@ def main():
     xyz_p = xyz[pick]
     nrm_p = nrm[pick]
     inplane = voxel[pick] * args.inplane_scale
+    # The floor under a pallet is shadowed in the cloud; sample the mesh so the
+    # projection has a disc to pin there instead of open air.
+    if not args.no_floor_fill:
+        fx, fn = sample_floor(grid, args.floor_spacing)
+        xyz_p = np.concatenate([xyz_p, fx], 0)
+        nrm_p = np.concatenate([nrm_p, fn], 0)
+        inplane = np.concatenate([inplane, np.full(len(fx), args.floor_spacing
+                                                   * args.inplane_scale)], 0)
+        filled = len(fx)
+    else:
+        filled = 0
     # log() is mandatory: see SPLAT_PROPS above.
-    scale = np.log(np.stack([inplane, inplane, np.full(len(pick), args.thin_scale)], 1))
+    scale = np.log(np.stack([inplane, inplane, np.full(len(inplane), args.thin_scale)], 1))
     alpha = min(max(args.opacity, 1e-3), 1.0 - 1e-3)
     logit = np.log(alpha / (1.0 - alpha))
     q = quat_from_z(nrm_p)
 
-    out = np.zeros(len(pick), dtype=np.dtype([(p, "<f4") for p in SPLAT_PROPS]))
+    out = np.zeros(len(inplane), dtype=np.dtype([(p, "<f4") for p in SPLAT_PROPS]))
     out["x"], out["y"], out["z"] = xyz_p[:, 0], xyz_p[:, 1], xyz_p[:, 2]
     out["nx"], out["ny"], out["nz"] = nrm_p[:, 0], nrm_p[:, 1], nrm_p[:, 2]
     out["opacity"] = logit
@@ -168,21 +207,22 @@ def main():
     # Self-check the round trip before writing: a metre value left in a log
     # field loads as exp(metres), which is how a 0.02 disc became a 1.02 m ball.
     back = np.exp(np.stack([out["scale_0"], out["scale_1"], out["scale_2"]], 1))
-    want = np.stack([inplane, inplane, np.full(len(pick), args.thin_scale)], 1)
+    want = np.stack([inplane, inplane, np.full(len(inplane), args.thin_scale)], 1)
     if not np.allclose(back, want, rtol=1e-5, atol=1e-7):
         raise SystemExit("scale is not log-encoded; exp() round trip failed")
     if not np.allclose(np.linalg.norm(q, axis=1), 1.0, atol=1e-5):
         raise SystemExit("seed quaternions are not unit length")
 
-    header = [f"ply", "format binary_little_endian 1.0", f"element vertex {len(pick)}"]
+    header = [f"ply", "format binary_little_endian 1.0", f"element vertex {len(inplane)}"]
     header += [f"property float {p}" for p in SPLAT_PROPS] + ["end_header"]
     with open(args.out, "wb") as fh:
         fh.write(("\n".join(header) + "\n").encode())
         fh.write(out.tobytes())
 
-    print(f"seed {len(pick):,} splats")
-    print(f"  floor {int(floor[pick].sum()):,}  near {int(near[pick].sum()):,}  "
-          f"thin {int(thin[pick].sum()):,}")
+    print(f"seed {len(inplane):,} splats")
+    print(f"  lidar {len(pick):,} (floor {int(floor[pick].sum()):,} "
+          f"near {int(near[pick].sum()):,} thin {int(thin[pick].sum()):,})  "
+          f"mesh-filled {filled:,}")
     print(f"  in-plane p50 {np.median(inplane) * 1000:.1f} mm  "
           f"thin {args.thin_scale * 1000:.1f} mm  opacity {alpha:.2f}")
     print(f"  x[{xyz_p[:, 0].min():.1f},{xyz_p[:, 0].max():.1f}] "

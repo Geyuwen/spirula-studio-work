@@ -235,7 +235,11 @@ void engine_max_weight_begin_step(int step, int max_steps, const DensifyConfig& 
 }
 
 
-int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
+int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg, float ground_freeze_band) {
+#ifndef SS_BACKEND_VULKAN
+    if (ground_freeze_band > 0.0f)
+        throw std::runtime_error("ground-freeze topology protection is currently supported only by the Vulkan backend");
+#endif
     StepTimingScope timing(StepPart::Densify, StepScale::Splats);
     int64_t cur_num_splats = engine().cur_num_splats;
     int64_t max_num_splats = engine().max_num_splats;
@@ -576,6 +580,7 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
                       min_weight, stats);
 
     if (do_densify) {
+        const backend::GroundFreezeScope topology_scope(engine_ground_device_freeze(ground_freeze_band));
         num_relocated = relocate_splats_with_long_axis_split_tensor(
             cur_num_splats, cfg.min_opacity, split_opacity_k, cfg.min_split_opacity,
             dv_means, dv_quats, dv_scales, dv_opacs, dv_features_dc, dv_features_sh,
@@ -669,11 +674,23 @@ int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
         float noise_scalar = cfg.noise_lr * powf(cfg.noise_lr_final / cfg.noise_lr, progress);
         const auto& mwn = engine().max_weight;
         const bool gate = cfg.noise_gate_peak_weight && mwn.value.data_ptr() != nullptr;
+        // Densify may relocate rows, so classify new live coordinates here.
+#ifdef SS_BACKEND_VULKAN
+        const backend::GroundFreezeScope ground_scope(engine_ground_device_freeze(ground_freeze_band));
+#else
+        GroundFreezeSnapshot noise_freeze;
+        if (ground_freeze_band > 0.0f)
+            noise_freeze = engine_ground_freeze_capture(
+                ground_freeze_band, cur_num_splats + num_added, false);
+#endif
         revised_add_noise_tensor(
             cur_num_splats + num_added, noise_scalar,
             dv_radii, dv_means, dv_scales, dv_quats, dv_opacs,
             gate ? mwn.value : DeviceVector<float>(),
             gate ? std::exp2(-(float)(step - mwn.base_step) / mwn.half_life) : 1.0f, step);
+#ifndef SS_BACKEND_VULKAN
+        if (noise_freeze.frozen) engine_ground_freeze_restore(noise_freeze);
+#endif
     }
 
     if (stats.valid)

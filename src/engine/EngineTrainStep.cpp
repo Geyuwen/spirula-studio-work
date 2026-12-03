@@ -325,7 +325,7 @@ static void _engine_step_optim_and_densify(
     int num_added = 0;
     {
         SplatStageTimer stage_timer;
-        num_added = engine_densify_step(step, max_steps, cfg.densify);
+        num_added = engine_densify_step(step, max_steps, cfg.densify, cfg.optim.ground_freeze_band);
     }
     engine().fwd.accum_weight = DeviceVector<float>();
     engine().fwd.accum_mode = DensifyAccumMode::None;

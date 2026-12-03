@@ -1,3 +1,4 @@
+#include "ground_freeze.slang"
 // Fused 3DGS geometry optimizer (Vulkan backend): one thread per splat
 // (256/block), per-splat regularizer gradients, then in-place Adam on scales /
 // quats (Riemannian) / opacities / means, plus features_dc under kNonShQuant
@@ -121,6 +122,7 @@ struct OptimGeoParams {
     uint32_t has_auxiliary_opacities;
     uint32_t surfel;  // per_splat_losses_bwd's
     uint32_t _pad0;
+    GroundFreezeParams ground;
 };
 
 // Data gradient for a PRIMS-wide attribute: decode from the 16-bit
@@ -190,6 +192,8 @@ void fused_optim_3dgs_geometry(uint3 wg: SV_GroupID,
                                        p.quats[4 * gid + 2],
                                        p.quats[4 * gid + 3]));
         float opac = p.opacities[gid];
+        bool ground_frozen = ground_freeze_contains(
+            float3(p.means[3 * gid], p.means[3 * gid + 1], p.means[3 * gid + 2]), p.ground);
 
         // regularizer gradients
         float v_losses[5] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
@@ -289,7 +293,12 @@ void fused_optim_3dgs_geometry(uint3 wg: SV_GroupID,
         }
 
         // update quats (Riemannian)
-        {
+        if (ground_frozen) {
+            [ForceUnroll] for (int i = 0; i < 4; ++i) {
+                p.g1_quats[4 * gid + i] *= kGeoBeta1;
+                p.g2_quats[4 * gid + i] *= kGeoBeta2;
+            }
+        } else {
             v_quat -= dot(quat, v_quat) * quat;
             float g1[4], g2[4];
             oq_state_read<4>(kNonShQuant != 0, p.nq_quats_packed,
@@ -390,7 +399,13 @@ void fused_optim_3dgs_geometry(uint3 wg: SV_GroupID,
             oq_state_read<3>(kNonShQuant != 0, p.nq_means_packed,
                              p.nq_means_bounds, p.g1_means, p.g2_means,
                              block_id, gid, g1, g2);
-            if (kScaleAgnostic != 0) {
+            if (ground_frozen) {
+                // The shared bias clock advances even when the geometry update is masked.
+                [ForceUnroll] for (int i = 0; i < 3; ++i) {
+                    g1[i] *= kGeoBeta1;
+                    g2[i] *= kGeoBeta2;
+                }
+            } else if (kScaleAgnostic != 0) {
                 float3 v_num =
                     apply_covar_to_vec(
                         quat,
@@ -417,7 +432,7 @@ void fused_optim_3dgs_geometry(uint3 wg: SV_GroupID,
             }
             float3 g1v = float3(g1[0], g1[1], g1[2]);
             float3 g2v = float3(g2[0], g2[1], g2[2]);
-            float3 new_mean = mean - lr_means * g1v /
+            float3 new_mean = ground_frozen ? mean : mean - lr_means * g1v /
                                          (oq_sqrt3(g2v * ibc2) +
                                           float3(kAdamEps));
             p.means[3 * gid] = new_mean.x;
@@ -443,7 +458,9 @@ void fused_optim_3dgs_geometry(uint3 wg: SV_GroupID,
                 projective_depth_update(projective_anchor,projective_camera,p.depth_lr,p.depth_angular_lr,
                     p.depth_photo != 0,p.depth_relative != 0,projective_gradient,p.depth_information[gid],
                     projective_state,updated_mean,updated_scale,p.depth_has_bound != 0 ? p.depth_angular_bound[gid] : -1.f);
-                p.means[3*gid] = updated_mean.x; p.means[3*gid+1] = updated_mean.y; p.means[3*gid+2] = updated_mean.z;
+                if (!ground_frozen) {
+                    p.means[3*gid] = updated_mean.x; p.means[3*gid+1] = updated_mean.y; p.means[3*gid+2] = updated_mean.z;
+                }
                 p.scales[3*gid] = updated_scale.x; p.scales[3*gid+1] = updated_scale.y; p.scales[3*gid+2] = updated_scale.z;
                 p.depth_states[gid] = projective_state;
             }

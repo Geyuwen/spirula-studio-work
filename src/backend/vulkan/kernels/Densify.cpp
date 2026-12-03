@@ -13,6 +13,7 @@
 #include <kernels/densify/Densify.cuh>
 
 #include "backend/vulkan/kernels/KernelCommon.h"
+#include "backend/api/GroundFreeze.h"
 
 namespace {
 
@@ -59,8 +60,9 @@ struct DensifyNoiseParams {
     uint32_t num_splats, wgs_per_row;
     float peak_weight_scale;
     uint32_t has_peak_weight, seed;
+    backend::GroundFreezeParams ground;
 };
-static_assert(sizeof(DensifyNoiseParams) == 6 * 8 + 6 * 4,
+static_assert(sizeof(DensifyNoiseParams) == 72 + sizeof(backend::GroundFreezeParams),
               "params layout must match the slang struct");
 
 // Mirrors EfraimidisParams.
@@ -73,8 +75,7 @@ struct EfraimidisParams {
     uint32_t use_oversize;
     uint32_t _pad0;
 };
-static_assert(sizeof(EfraimidisParams) == 6 * 8 + 10 * 4,
-              "params layout must match the slang struct");
+static_assert(sizeof(EfraimidisParams) == 88, "sparse-extraction params layout");
 
 // Mirrors RelocMaskParams.
 struct RelocMaskParams {
@@ -83,9 +84,10 @@ struct RelocMaskParams {
     float min_opacity, min_weight;
     uint32_t num_splats, wgs_per_row, dead_after_steps, dead_by_opacity,
         has_max_weight, pad0;
+    backend::GroundFreezeParams ground;
 };
-static_assert(sizeof(RelocMaskParams) == 10 * 8 + 8 * 4,
-              "params layout must match the slang struct");
+static_assert(sizeof(RelocMaskParams) == 152,
+              "ground-aware params use the params ring above the 128-byte limit");
 
 // Mirrors RelocLasParams.
 struct RelocLasParams {
@@ -274,7 +276,7 @@ float split_floor_logit(float opacity) {
 // weighted_sample_without_replacement_internal (DensifySampling.cu), with the
 // keys as order-preserving uint32 bits for a stable radix sort -- which, unlike
 // CUB's, keeps -0.0 ahead of +0.0. `num_eligible` and the floor as there.
-const int32_t* wswr_sample(int64_t numel, const float* weights_ptr,
+const int32_t* wswr_sample(int64_t numel, const float3* /*means (unused: frozen rows may donate)*/, const float* weights_ptr,
                            const int32_t* mask_ptr, uint32_t num_sample,
                            uint32_t seed, uint32_t* num_eligible = nullptr,
                            const float* floor_opacs = nullptr,
@@ -309,7 +311,7 @@ const int32_t* wswr_sample(int64_t numel, const float* weights_ptr,
     ep.oversize_blend = oversize_blend;
     ep.use_oversize = oversize ? 1u : 0u;
     ep.numel = (uint32_t)numel;
-    vkk::dispatch_flat("densify.densify_efraimidis_keys", {}, numel, 256, &ep,
+    vkk::dispatch_ring_flat("densify.densify_efraimidis_keys", {}, numel, 256, &ep,
                        sizeof(ep), &ep.wgs_per_row);
 
     struct IotaParams {
@@ -528,6 +530,7 @@ void revised_add_noise_tensor(
 ) {
     if (num_splats <= 0) return;
     DensifyNoiseParams p{};
+    p.ground = backend::ground_freeze_dispatch;
     p.means = (uint64_t)means.data_ptr();
     p.log_scales = (uint64_t)log_scales.data_ptr();
     p.quats = (uint64_t)quats.data_ptr();
@@ -668,7 +671,9 @@ int64_t relocate_splats_with_long_axis_split_tensor(
     mp.min_opacity = min_opacity;
     mp.min_weight = min_weight;
     mp.num_splats = (uint32_t)cur_num_splats;
-    vkk::dispatch_flat("densify.densify_reloc_mask", {}, cur_num_splats, 256,
+    mp.ground = backend::ground_freeze_dispatch;
+    mp.ground.grid = vkk::or_fallback(mp.ground.grid);
+    vkk::dispatch_ring_flat("densify.densify_reloc_mask", {}, cur_num_splats, 256,
                        &mp, sizeof(mp), &mp.wgs_per_row);
 
     int32_t num_relocate = 0;
@@ -682,7 +687,7 @@ int64_t relocate_splats_with_long_axis_split_tensor(
     uint32_t num_eligible = 0;
     const bool floor = min_split_opacity > 0.0f;
     const int32_t* src_indices = wswr_sample(
-        cur_num_splats,
+        cur_num_splats, means.data_ptr(),
         (const float*)(sample_weights.data_ptr()
                            ? sample_weights.data_ptr()
                            : densify_accum_buffer.data_ptr()),
@@ -739,6 +744,8 @@ int64_t add_splats_with_long_axis_split_tensor(
     uint32_t seed
 ) {
     if (num_new_splats == 0 || cur_num_splats <= 0) return 0;
+    const bool freeze = backend::ground_freeze_dispatch.nx != 0;
+    if (freeze) num_new_splats = std::min(num_new_splats, cur_num_splats);
     const size_t n4 = 4 * (size_t)cur_num_splats;
     pool_begin_phase(PoolPhase::Densify,
                      DevicePool::arena_span({n4, n4, n4, n4, 4 * (size_t)num_new_splats}));
@@ -746,16 +753,16 @@ int64_t add_splats_with_long_axis_split_tensor(
     const bool floor = min_split_opacity > 0.0f;
     uint32_t num_eligible = 0;
     const int32_t* split_indices = wswr_sample(
-        cur_num_splats,
+        cur_num_splats, means.data_ptr(),
         (const float*)(sample_weights.data_ptr()
                            ? sample_weights.data_ptr()
                            : densify_accum_buffer.data_ptr()),
-        nullptr, (uint32_t)num_new_splats, seed, floor ? &num_eligible : nullptr,
+        nullptr, (uint32_t)num_new_splats, seed, (floor || freeze) ? &num_eligible : nullptr,
         floor ? opacs.data_ptr() : nullptr,
         floor ? split_floor_logit(min_split_opacity) : 0.0f,
         oversize_accum.data_ptr(), oversize_blend);
-    // As in Relocation.cu: past the floor's splats the draw returns others.
-    if (floor) num_new_splats = std::min<int64_t>(num_new_splats, num_eligible);
+    // Only the eligible prefix can supply split donors.
+    if (floor || freeze) num_new_splats = std::min<int64_t>(num_new_splats, num_eligible);
     if (num_new_splats == 0) return 0;
 
     launch_relocate_las(cur_num_splats, num_new_splats, split_opacity_k,

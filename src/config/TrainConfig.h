@@ -337,6 +337,7 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, ground_thin_protect_opacity, 0.0f, "geometry", "advanced", "") \
     X(float, ground_thin_protect_band, 0.30f, "geometry", "advanced", "")   \
     X(bool, ground_lock_thin, false, "geometry", "advanced", "")            \
+    X(float, ground_freeze_band, 0.0f, "geometry", "advanced", "")          \
                                                                              \
     /* ==== shape -- keeping individual splats compact and well behaved ==== */ \
     X(float, opacity_reg, 0.01f, "shape", "basic", "")                      \

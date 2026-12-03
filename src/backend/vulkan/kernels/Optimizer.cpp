@@ -8,6 +8,7 @@
 #include <kernels/optim/Optimizer.cuh>
 
 #include "backend/vulkan/kernels/KernelCommon.h"
+#include "backend/api/GroundFreeze.h"
 
 #include <core/Env.h>
 
@@ -449,8 +450,9 @@ struct OptimGeoParams {
         skip_unrendered_reg;
     uint32_t has_auxiliary_opacities;
     uint32_t surfel, _pad0;
+    backend::GroundFreezeParams ground;
 };
-static_assert(sizeof(OptimGeoParams) == 48 * 8 + 34 * 4,
+static_assert(sizeof(OptimGeoParams) == 520 + sizeof(backend::GroundFreezeParams),
               "params layout must match the slang struct");
 
 int64_t tv_numel(const TorchTensorView& tv) {
@@ -708,6 +710,7 @@ void fused_optim_3dgs_geometry(
     p.scalar_step = step;
     p.has_steps = per_splat_steps.data_ptr() ? 1u : 0u;
     p.has_densify_score = densify_score.data_ptr() ? 1u : 0u;
+    p.ground = backend::ground_freeze_dispatch;
     p.eps_tr = color_trust.eps_tr;
     p.numel = checked_u32_numel(num_splats, "fused_optim_3dgs_geometry");
 

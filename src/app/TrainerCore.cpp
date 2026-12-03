@@ -795,6 +795,7 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     cfg.optim.use_scale_agnostic_mean     = c.use_scale_agnostic_mean;
     // quantization level -> bit depths
     cfg.optim.quantization_level = c.quantization_level;
+    cfg.optim.ground_freeze_band = std::max(0.0f, c.ground_freeze_band);
     cfg.optim.keep_fp32_geometry_grad = c.pca_reg_neighbors > 0;
     cfg.optim.sh_optim_bits      = c.quantization_level == 0 ? 32 : 8;
     cfg.optim.sh_value_bits      = c.quantization_level == 0 ? 32 : 16;
@@ -1093,6 +1094,9 @@ std::string train_config_error(const TrainConfig& c) {
                     {"--background-sv-cells", std::to_string(c.background_sv_cells)});
     if (c.quantization_level != 0 && c.quantization_level != 1)
         return lmsg::bad_quantization_level.get();
+    if (!std::isfinite(c.ground_freeze_band) || c.ground_freeze_band < 0.0f)
+        return lfmt(lmsg::err_bad_flag_value,
+                    {"--ground-freeze-band", std::to_string(c.ground_freeze_band)});
     if (c.sb_lobes < 0 || c.sb_lobes > ColorBasis::kMaxSbLobes)
         return lfmt(lmsg::bad_sb_lobes, {ColorBasis::kMaxSbLobes});
     if (!std::isfinite(c.validation_fraction) || c.validation_fraction < 0.0f ||
@@ -1772,6 +1776,10 @@ void TrainerSession::setup_engine_steps() {
     // ---- Ground projection ---------------------------------------------
     // Relative to the dataset, so a run directory stays portable. Unreadable
     // is fatal: doing nothing looks exactly like working.
+    if (cfg.ground_freeze_band > 0.0f && cfg.ground_mesh.empty())
+        throw std::runtime_error("--ground-freeze-band requires --ground-mesh (raw semantic footprint)");
+    if (cfg.ground_freeze_band > 0.0f && (cfg.use_fused_proj_bwd_optim || cfg.quantization_level != 0))
+        throw std::runtime_error("--ground-freeze-band currently requires --use-fused-proj-bwd-optim 0 --quantization-level 0");
     if (!cfg.ground_mesh.empty()) {
         fs::path gp(cfg.ground_mesh);
         if (gp.is_relative()) gp = fs::path(cfg.data) / gp;
@@ -1797,6 +1805,10 @@ void TrainerSession::setup_engine_steps() {
         log(lfmt(lmsg::ground_projection_on,
                  {gp.string(), (long long)_ground_every, (long long)_ground_start,
                   (long long)_ground_stop, (double)_ground_snap, (double)_ground_thin}));
+        if (cfg.ground_freeze_band > 0.0f) {
+            log("地面位置/朝向冻结带已启用：仅网格覆盖且距地面上下 " +
+                std::to_string(cfg.ground_freeze_band) + " 米内冻结；不移动或重定向冻结高斯");
+        }
     }
     _occ_snap_every = std::max(0, cfg.occ_snap_every);
     _occ_snap_start = std::max(0, cfg.occ_snap_start_iter);

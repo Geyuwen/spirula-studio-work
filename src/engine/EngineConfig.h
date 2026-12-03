@@ -115,6 +115,9 @@ struct OptimConfig {
     float lr_features_dc  = 0.0f;
     float lr_features_sh  = 0.0f;
     float lr_features_sb  = 0.0f;   // the lobe cells of a features_sh row
+    // Freeze means/quats whose current XY is covered and |z-h| is in this band.
+    // Engine-only experimental path; each enabled step synchronizes host geometry.
+    float ground_freeze_band = 0.0f;
 
     float max_gauss_ratio              = 0.0f;
     float scale_regularization_weight  = 0.0f;

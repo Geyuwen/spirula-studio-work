@@ -1,3 +1,4 @@
+#include "ground_freeze.slang"
 // Densification kernels (Vulkan backend), mirroring kernels/densify/*.cu;
 // split and noise math come from the canonical shaders/densify.slang.
 //
@@ -185,7 +186,7 @@ uint _dn_hash_u3(uint a, uint b, uint c) {
     return hash;
 }
 
-struct DensifyNoiseParams {  // 72 bytes: pushed directly
+struct DensifyNoiseParams {
     float* means;       // [N, 3] updated in place
     float* log_scales;  // [N, 3]
     float* quats;       // [N, 4]
@@ -198,6 +199,7 @@ struct DensifyNoiseParams {  // 72 bytes: pushed directly
     float peak_weight_scale;  // stored -> current peak weight
     uint has_peak_weight;
     uint seed;
+    GroundFreezeParams ground;
 };
 
 [shader("compute")]
@@ -209,6 +211,7 @@ void densify_revised_add_noise(uint3 wg: SV_GroupID,
     if (idx >= p.num_splats) return;
     float3 mean = float3(p.means[3 * idx], p.means[3 * idx + 1],
                          p.means[3 * idx + 2]);
+    if (ground_freeze_contains(mean, p.ground)) return;
     float3 log_scale = float3(p.log_scales[3 * idx], p.log_scales[3 * idx + 1],
                               p.log_scales[3 * idx + 2]);
     float4 quat = float4(p.quats[4 * idx], p.quats[4 * idx + 1],
@@ -313,7 +316,7 @@ void _dn_zero_nq_splat<let PRIMS : int>(uint* packed, float4* bounds,
 // ascending order bit-exactly for identical key bits.
 // ---------------------------------------------------------------------------
 
-struct EfraimidisParams {  // 84 bytes: pushed directly
+struct EfraimidisParams {
     float* weights;   // [numel * stride]
     int* mask;        // [numel] int32 0/1 (use_mask gates; fallback-backed)
     uint* out_keys;   // [numel] sortable key bits
@@ -329,12 +332,14 @@ struct EfraimidisParams {  // 84 bytes: pushed directly
     uint use_floor;
     float oversize_blend;
     uint use_oversize;
+    uint pad0;
 };
 
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void densify_efraimidis_keys(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
-                             uniform EfraimidisParams p) {
+                             uniform EfraimidisParams* pp) {
+    EfraimidisParams p = *pp;
     uint block_lin = wg.y * p.wgs_per_row + wg.x;
     uint idx = block_lin * 256 + tid;
     if (idx >= p.numel) return;
@@ -356,6 +361,10 @@ void densify_efraimidis_keys(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
     if (p.use_mask != 0 && p.mask[idx] == 0) w = 0.0f;
     // `!(>=)` so a NaN opacity fails the floor too.
     if (p.use_floor != 0 && !(p.floor_opacs[idx] >= p.floor_logit)) w = 0.0f;
+    // Frozen rows are NOT excluded: a split runs along the in-plane long axis,
+    // both halves keep their height and re-classify frozen. Excluding them left
+    // the floor at seed density, 22% of the footprint covered against 60% free.
+
     // Strictly negative: a positive weight the mask admits. -0.0 is not one.
     if (w < 0.0f) {
         int unused;
@@ -375,7 +384,7 @@ void densify_efraimidis_keys(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
 // arbitrary; parity tests compare relocated rows as a multiset.
 // ---------------------------------------------------------------------------
 
-struct RelocMaskParams {  // 104 bytes: pushed directly
+struct RelocMaskParams {
     float* means;        // [N, 3]
     float* quats;        // [N, 4]
     float* scales;       // [N, 3]
@@ -394,17 +403,26 @@ struct RelocMaskParams {  // 104 bytes: pushed directly
     uint dead_by_opacity;
     uint has_max_weight;
     uint pad0;
+    GroundFreezeParams ground;
 };
 
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void densify_reloc_mask(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
-                        uniform RelocMaskParams p) {
+                        uniform RelocMaskParams* pp) {
+    RelocMaskParams p = *pp;
     uint idx = (wg.y * p.wgs_per_row + wg.x) * 256 + tid;
     if (idx >= p.num_splats) return;
 
     float3 mean = float3(p.means[3 * idx], p.means[3 * idx + 1],
                          p.means[3 * idx + 2]);
+    if (ground_freeze_contains(mean, p.ground)) {
+        // Not a relocation target, and not a donor either: recycling splits the
+        // donor's centre by -delta, and a frozen centre that slides in x/y can
+        // walk out of the footprint and stop being frozen at all.
+        p.mask[idx] = 0;
+        return;
+    }
     float4 quat = float4(p.quats[4 * idx], p.quats[4 * idx + 1],
                          p.quats[4 * idx + 2], p.quats[4 * idx + 3]);
     float3 scale = float3(p.scales[3 * idx], p.scales[3 * idx + 1],

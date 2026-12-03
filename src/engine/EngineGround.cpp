@@ -19,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -43,7 +44,9 @@ struct GroundGrid {
         fh.read(reinterpret_cast<char*>(n), sizeof(n));
         fh.read(reinterpret_cast<char*>(o), sizeof(o));
         fh.read(reinterpret_cast<char*>(d), sizeof(d));
-        if (!fh || n[0] <= 0 || n[1] <= 0 || d[0] <= 0) return false;
+        if (!fh || n[0] <= 0 || n[1] <= 0 || !(d[0] > 0 && d[1] > 0) ||
+            !std::isfinite(d[0]) || !std::isfinite(d[1]) ||
+            !std::isfinite(o[0]) || !std::isfinite(o[1])) return false;
         nx = n[0];
         ny = n[1];
         x0 = o[0];
@@ -60,9 +63,9 @@ struct GroundGrid {
 
     // NaN height means "no constraint"; anything else is a surface.
     bool at(float x, float y, float& h, float n[3]) const {
-        const int i = int(std::floor((x - x0) / dx));
-        const int j = int(std::floor((y - y0) / dy));
-        if (i < 0 || j < 0 || i >= nx || j >= ny) return false;
+        const double ix = (x - x0) / dx, iy = (y - y0) / dy;
+        if (!(ix >= 0 && ix < nx && iy >= 0 && iy < ny)) return false;
+        const int i = int(ix), j = int(iy);
         const float* c = &cell[(size_t(i) * ny + j) * 4];
         h = c[0];
         if (!std::isfinite(h)) return false;
@@ -122,12 +125,131 @@ void quat_mul(const float a[4], const float b[4], float out[4]) {
 
 }  // namespace
 
-// True once a grid file has been read; the trainer calls this to decide
-// whether the projection option is worth honouring.
+backend::GroundFreezeParams engine_ground_device_freeze(float band) {
+    if (band == 0) return {};
+    const auto& g = grid();
+    if (!g.loaded || !std::isfinite(band) || band <= 0)
+        throw std::runtime_error("ground freeze requires a loaded GND1 grid and a finite positive band");
+    auto& device = engine().ground_freeze_grid;
+    if (!device.data_ptr()) {
+        const size_t n = size_t(g.nx) * g.ny;
+        if (n + g.nx + g.ny + 2 > UINT32_MAX)
+            throw std::runtime_error("ground freeze grid exceeds Vulkan indexing range");
+        // Store the first representable world coordinate of each cell. This
+        // preserves the host's double lookup at fp32 cell boundaries.
+        std::vector<float> packed;
+        packed.reserve(n + g.nx + g.ny + 2);
+        auto boundaries = [&](int count, double origin, double step) {
+            for (int64_t i = 0; i <= count; ++i) {
+                double edge = origin + i * step;
+                float f = static_cast<float>(edge);
+                packed.push_back(f < edge ? std::nextafter(f, INFINITY) : f);
+            }
+        };
+        boundaries(g.nx, g.x0, g.dx);
+        boundaries(g.ny, g.y0, g.dy);
+        for (size_t i = 0; i < n; ++i) packed.push_back(g.cell[4*i]);
+        DeviceVector<float> uploaded;
+        uploaded.resize_dynamic(VramCategory::Other, "ground_freeze_grid", packed.size());
+        backend::memcpy_sync(uploaded.data_ptr(), packed.data(), packed.size()*sizeof(float),
+                             backend::MemcpyKind::HostToDevice);
+        device = uploaded;
+    }
+    return {reinterpret_cast<uint64_t>(device.data_ptr()), uint32_t(g.nx), uint32_t(g.ny),
+            band, float(g.x0), float(g.y0), float(g.dx), float(g.dy)};
+}
+
 bool ground_grid_loaded() { return grid().loaded; }
 
 bool ground_grid_load(const std::string& path) {
+    engine().ground_freeze_grid = {};
+    grid().loaded = false;
     return grid().load(path);
+}
+
+GroundFreezeSnapshot engine_ground_freeze_capture(float half_band, int64_t count, bool capture_quats) {
+    GroundFreezeSnapshot snapshot;
+    if (half_band == 0.0f) return snapshot;
+    if (!(half_band > 0.0f) || !std::isfinite(half_band) || !grid().loaded)
+        throw std::runtime_error("ground freeze requires a finite positive band and a loaded GND1 grid");
+    if (count == 0) return snapshot;
+    const auto& world = engine().world;
+    // Densification publishes the new live count only after it adds noise.
+    if (count < 0 || count > world.means.size() || !world.means.data_ptr() ||
+        (capture_quats && (count > world.quats.size() || !world.quats.data_ptr())))
+        throw std::runtime_error("ground freeze geometry buffers do not cover the live rows");
+    snapshot.count = count;
+    snapshot.means.resize(count);
+    snapshot.mask.resize(count);
+    backend::memcpy_sync(snapshot.means.data(), world.means.data_ptr(), count * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+    for (int64_t i = 0; i < count; ++i) {
+        const float3 mean = snapshot.means[i];
+        float h, normal[3];
+        if (grid().at(mean.x, mean.y, h, normal) && std::fabs(mean.z - h) <= half_band) {
+            snapshot.mask[i] = 1;
+            ++snapshot.frozen;
+        }
+    }
+    if (snapshot.frozen && capture_quats) {
+        snapshot.quats.resize(count);
+        backend::memcpy_sync(snapshot.quats.data(), world.quats.data_ptr(), count * sizeof(float4),
+                             backend::MemcpyKind::DeviceToHost);
+    }
+    return snapshot;
+}
+
+// Bound host scratch and skip whole empty chunks. Fully masked chunks can be
+// restored or cleared directly without reading their updated device values.
+namespace {
+template<class T>
+void freeze_rows(const GroundFreezeSnapshot& snapshot, DeviceVector<T> state, const T* original) {
+    if (!snapshot.frozen) return;
+    const size_t n = snapshot.mask.size();
+    if (!state.data_ptr() || state.size() < (int64_t)n)
+        throw std::runtime_error("ground freeze requires fp32 buffers covering the live rows");
+    constexpr size_t chunk = 65536;
+    std::vector<T> scratch;
+    for (size_t first = 0; first < n; first += chunk) {
+        const size_t size = std::min(n - first, chunk);
+        const auto begin = snapshot.mask.begin() + first;
+        const auto marked = std::count(begin, begin + size, uint8_t{1});
+        if (!marked) continue;
+        T* dst = state.data_ptr() + first;
+        const size_t bytes = size * sizeof(T);
+        if ((size_t)marked == size) {
+            if (original) backend::memcpy_sync(dst, original + first, bytes, backend::MemcpyKind::HostToDevice);
+            else backend::memset_sync(dst, 0, bytes);
+            continue;
+        }
+        scratch.resize(size);
+        backend::memcpy_sync(scratch.data(), dst, bytes, backend::MemcpyKind::DeviceToHost);
+        for (size_t j = 0; j < size; ++j)
+            if (begin[j]) scratch[j] = original ? original[first + j] : T{};
+        backend::memcpy_sync(dst, scratch.data(), bytes, backend::MemcpyKind::HostToDevice);
+    }
+}
+}  // namespace
+
+void engine_ground_freeze_clear_moments(const GroundFreezeSnapshot& snapshot) {
+    if (snapshot.count <= 0 || snapshot.mask.size() != (size_t)snapshot.count || !snapshot.frozen)
+        return;
+    const auto& opt = engine().optim;
+    freeze_rows<float3>(snapshot, opt.g1_means, nullptr);
+    freeze_rows<float3>(snapshot, opt.g2_means, nullptr);
+    freeze_rows<float4>(snapshot, opt.g1_quats, nullptr);
+    freeze_rows<float4>(snapshot, opt.g2_quats, nullptr);
+}
+
+void engine_ground_freeze_restore(const GroundFreezeSnapshot& snapshot) {
+    if (snapshot.count <= 0 || !snapshot.frozen) return;
+    if (snapshot.mask.size() != (size_t)snapshot.count ||
+        snapshot.means.size() != (size_t)snapshot.count ||
+        (!snapshot.quats.empty() && snapshot.quats.size() != (size_t)snapshot.count))
+        throw std::runtime_error("ground freeze snapshot dimensions are inconsistent");
+    freeze_rows(snapshot, engine().world.means, snapshot.means.data());
+    if (!snapshot.quats.empty())
+        freeze_rows(snapshot, engine().world.quats, snapshot.quats.data());
 }
 
 // One projection pass. `snap` pulls centres onto the mesh surface, `thin`

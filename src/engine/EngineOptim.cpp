@@ -8,6 +8,8 @@
 #include "engine/EngineState.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <stdexcept>
 #include <variant>
 #include <vector>
@@ -568,6 +570,7 @@ void engine_fused_proj_bwd_optim_step(int step, const OptimConfig& cfg) {
             (uint64_t)qs.bounds_ptr(), 4, {qs.n_bounds, 4LL});
     }
 
+
     // Per-splat bias correction: increment all steps by 1 before use.
     std::variant<int32_t, TorchTensorView> step_arg;
     if (cfg.use_per_splat_bias_correction) {
@@ -698,6 +701,15 @@ void engine_fused_proj_bwd_optim_step(int step, const OptimConfig& cfg) {
 
 void engine_optim_step(int step, const OptimConfig& cfg) {
     StepTimingScope timing(StepPart::Optimizer, StepScale::Splats);
+    if (cfg.ground_freeze_band < 0.0f || !std::isfinite(cfg.ground_freeze_band))
+        throw std::runtime_error("ground_freeze_band must be finite and non-negative");
+    if (cfg.ground_freeze_band > 0.0f &&
+        (engine().optim.use_fused_proj_bwd_optim || cfg.use_fused_proj_bwd_optim ||
+         cfg.non_sh_optim_bits != 32 || cfg.quantization_level != 0 ||
+         engine().grad.quantize_grad || engine().grad.means_q.initialized() ||
+         engine().grad.quats_q.initialized()))
+        throw std::runtime_error(
+            "ground_freeze_band requires non-fused fp32 geometry optimizer state and gradients");
     if (engine().optim.use_fused_proj_bwd_optim) {
         engine_fused_proj_bwd_optim_step(step, cfg);
         return;
@@ -707,6 +719,23 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
                         cfg.non_sh_optim_bits, cfg.use_per_splat_bias_correction);
 
     int64_t N = engine().cur_num_splats;
+
+    // The optional ground mask is sampled from this step's current centres.
+#ifdef SS_BACKEND_VULKAN
+    const backend::GroundFreezeScope ground_scope(engine_ground_device_freeze(cfg.ground_freeze_band));
+    if (cfg.ground_freeze_band > 0 && (step <= 1 || step % 500 == 0))
+        std::fprintf(stderr, "[ground freeze] step=%d band=%g (Vulkan device grid)\n", step, cfg.ground_freeze_band);
+#else
+    GroundFreezeSnapshot ground_freeze;
+    if (cfg.ground_freeze_band > 0.0f) {
+        ground_freeze = engine_ground_freeze_capture(cfg.ground_freeze_band, N, true);
+        if (step <= 1 || step % 500 == 0)
+            std::fprintf(stderr, "[ground freeze] step=%d frozen=%lld/%lld (host sync per step)\n", step,
+                (long long)ground_freeze.frozen, (long long)N);
+        engine_ground_freeze_clear_moments(ground_freeze);
+    }
+
+#endif
 
     // Per-splat bias correction: increment all steps by 1 before use
     DeviceVector<int32_t> per_splat_steps;
@@ -808,6 +837,14 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
         step + 1, per_splat_steps,
         grad_scale, zero_grad, engine().pca_reg.v_opacities
     );
+
+#ifndef SS_BACKEND_VULKAN
+    if (ground_freeze.frozen) {
+        engine_ground_freeze_restore(ground_freeze);
+        engine_ground_freeze_clear_moments(ground_freeze);
+    }
+
+#endif
 
     // DC color update path. When non-SH quant is on the geometry kernel
     // already updated features_dc through the codec; skip the separate

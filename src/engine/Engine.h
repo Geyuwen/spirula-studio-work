@@ -374,7 +374,7 @@ void engine_init_color_space(
 // --- Densification step ---
 
 // Returns: number of splats added (0 if no densification this step)
-int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg);
+int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg, float ground_freeze_band = 0.0f);
 
 // --- Fused training step (set_camera + set_training + forward + loss/bwd + optim + densify) ---
 //

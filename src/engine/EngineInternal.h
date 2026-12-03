@@ -8,6 +8,7 @@
 // Anything declared here is intentionally not part of the public Engine.h API.
 
 #include "core/PixelFormat.h"
+#include "backend/api/GroundFreeze.h"
 #include "core/Tensor.h"
 #include "kernels/loss/PerPixelLoss.cuh"   // LossIndex / LossValues / PerPixelGrads
 #include "kernels/pixelwise/PixelWise.cuh"      // PPISPRegLossIndex
@@ -19,11 +20,24 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 
 struct DensifyConfig;
 struct OptimConfig;
 struct PcaRegConfig;
+
+struct GroundFreezeSnapshot {
+    std::vector<uint8_t> mask;
+    std::vector<float3> means;
+    std::vector<float4> quats;
+    int64_t count = 0;
+    int64_t frozen = 0;
+};
+GroundFreezeSnapshot engine_ground_freeze_capture(float half_band, int64_t count, bool capture_quats);
+backend::GroundFreezeParams engine_ground_device_freeze(float band);
+void engine_ground_freeze_clear_moments(const GroundFreezeSnapshot& snapshot);
+void engine_ground_freeze_restore(const GroundFreezeSnapshot& snapshot);
 
 // The local-PCA regularizer's gradient, between the backward and the optim
 // step that consumes it; its loss terms go into `loss_dict` (EnginePcaReg.cpp).

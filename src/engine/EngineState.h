@@ -721,6 +721,7 @@ struct VisitStats {
 };
 
 struct EngineState {
+    DeviceVector<float> ground_freeze_grid;
     DeviceVector<float4> projective_state, projective_centers;
     DeviceVector<float> projective_information;
     DeviceVector<float> projective_angular_bound;
