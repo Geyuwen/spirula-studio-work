@@ -100,6 +100,8 @@ struct Appearance {
     float corners = 0.5f;    // the share of each corner's radius kept: 0 is square
     bool compact = true;     // the earlier interface's padding, gaps and text
     float text = 1.0f;       // the text's share of the interface size
+    int icon = 0;            // into the built-in designs (Artwork.h); 0 is rainbow
+    int banner = 0;
 };
 Appearance& appearance();
 // The light theme: what is drawn on its surfaces goes darker, not lighter.
@@ -176,6 +178,9 @@ void shadow_floating_windows();
 // width then fitted to the row; just before it after SameLine or in a table.
 // Submits no item. True while the label is under the mouse.
 bool form_label(const char* text, const ImVec4* colour = nullptr);
+// The next form label sits just before its field, as after SameLine: a lone
+// field in a small popup, with no column to line up with.
+void next_label_inline();
 // True when the pointer is on the form label of the item just submitted, so
 // its hover help shows over the label as over the field.
 bool last_item_label_hovered(bool allow_disabled = false);
