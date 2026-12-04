@@ -156,6 +156,9 @@ bool run_in_process(const MaskFramesJob& job, const MaskFramesSinks& sinks,
                     MaskFramesStats& stats) {
     sam::Masker masker;
     if (!masker.init(job.mask, error)) return false;
+    SkyModel sky_model;
+    const bool want_text_sky = job.features && !job.sky;
+    if (job.sky && !sky_model.load(job.sky_options, error)) return false;
 
     // Encoding a 1080p mask costs about a third of what the model costs to
     // produce it, and none of it needs the GPU.
@@ -183,9 +186,14 @@ bool run_in_process(const MaskFramesJob& job, const MaskFramesSinks& sinks,
         sam::Mask mask, sky;
         sam::Result overlay;
         if (!masker.run(img, mask, sinks.overlay ? &overlay : nullptr, f.frame,
-                        job.features ? &sky : nullptr)) {
+                        want_text_sky ? &sky : nullptr)) {
             error = spirula::i18n::format(lmsg::err_masking_failed_on,
                                           {f.source.filename().string(), masker.lastError()});
+            return false;
+        }
+        if (job.sky && !sky_model.predict(img, sky, error)) {
+            error = spirula::i18n::format(lmsg::err_masking_failed_on,
+                                          {f.source.filename().string(), error});
             return false;
         }
         stats.model_ms += nn::now_ms() - t0;
@@ -242,7 +250,9 @@ sam::MaskOptions resolved_models(sam::MaskOptions o) {
 bool run_workers(const MaskFramesJob& job, const MaskFramesSinks& sinks,
                  const std::atomic<bool>& cancel, std::string& error) {
     const auto& frames = job.frames;
-    const bool write_train = job.train, write_features = job.features;
+    // A sky run needs the feature channel whether or not a phrase asked for
+    // one: that is the mask MoGe fills.
+    const bool write_train = job.train, write_features = job.features || job.sky;
     const uint64_t budget = default_worker_memory_bytes();
     fs::path scratch, local_scratch;
     bool scratch_owned = false, local_scratch_owned = false;
@@ -266,7 +276,8 @@ bool run_workers(const MaskFramesJob& job, const MaskFramesSinks& sinks,
             remove_tree(scratch);
             scratch_owned = false;
         }
-        const std::string recipe = mask_worker_recipe(mo, job.gamut, job.linear, job.exposure);
+        const std::string recipe = mask_worker_recipe(mo, job.gamut, job.linear, job.exposure,
+                                                     job.sky, job.sky_options);
         std::vector<WorkerTask> tasks;
         std::vector<std::vector<size_t>> groups;
         std::vector<std::string> source_hashes;

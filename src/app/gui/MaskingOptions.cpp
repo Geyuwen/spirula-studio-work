@@ -674,7 +674,11 @@ void GuiApp::draw_masking_options(const MaskingPanel& p) {
         }
 
         if (ui::CollapsingHeader(dmsg::mask_advanced)) {
-            if (text) {
+            // Before the phrase, because a run that takes the sky from MoGe
+            // does not need one typed for it.
+            if (ui::Checkbox(dmsg::mask_sky, &_mask.sky)) {}
+            ui::help_on_hover(dmsg::mask_sky_help);
+            if (text && !_mask.sky) {
                 ImGui::SetNextItemWidth(px(kTextFieldW));
                 ui::InputTextEnglish(dmsg::mask_features_only, "sky; cloud",
                                      &_mask.feature_prompt);

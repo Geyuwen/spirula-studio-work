@@ -10,6 +10,7 @@
 #include "app/FrameLook.h"
 #include "app/FrameMask.h"
 #include "app/FramePick.h"
+#include "app/MaskDefaults.h"
 #include "app/Pano360.h"
 #include "app/gui/FilmReel.h"
 #include "app/gui/PrepProgress.h"
@@ -360,9 +361,14 @@ struct PrepJob {
     std::string image_exposure;      // --image-exposure: "", "auto" or stops
 
     // ---- masking ----
-    bool mask_enable = false;
-    std::string mask_prompt;         // "people; cars; ..."
-    std::string mask_negative_prompt;
+    // On by default: the shell, the operator and the sky are in every frame of
+    // every capture off this rig (app/MaskDefaults.h).
+    bool mask_enable = true;
+    // People and what they wear and carry (app/MaskDefaults.h). A phrase only
+    // reaches what a detector boxes, so clothing is spelled out: the operator
+    // sits half out of frame and only their clothes are in it.
+    std::string mask_prompt = app::kMaskPrompt;
+    std::string mask_negative_prompt = app::kMaskNegativePrompt;
     // What reconstruction skips ("sky; cloud"): written into masks/ as 128,
     // the trainer's segment class (app::kMaskSegment). Needs a text model, and
     // is folded even into a copy of masks an input brought.
@@ -382,6 +388,10 @@ struct PrepJob {
     // rather than segmenting each frame alone: one extra model pass per live
     // instance per frame. Clicks turn it on whatever this says.
     bool mask_memory = false;
+    // The sky comes from MoGe's validity head rather than from a phrase, which
+    // is the difference between an indoor ceiling surviving and being masked
+    // away (app/SkyMask.h, app/MaskDefaults.h).
+    bool mask_sky = app::kMaskSky;
     // Both only bite with the bank on. The detector runs every Nth frame, the
     // bank carrying the instances in between; and each instance keeps at most
     // this many spatial memory frames, below the checkpoint's own (7) -- memory

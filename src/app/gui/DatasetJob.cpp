@@ -98,6 +98,9 @@ void GuiApp::fill_masking(PrepJob& prep) const {
     prep.mask_prompt = mask_model.text ? _mask.prompt : "";
     prep.mask_negative_prompt = mask_model.text ? _mask.negative_prompt : "";
     prep.mask_feature_prompt = mask_model.text ? _mask.feature_prompt : "";
+    // Not a phrase, so it does not need a text model: MoGe answers it either
+    // way (app/SkyMask.h).
+    prep.mask_sky = _mask.sky;
     prep.mask_keep_subject = _mask.keep_subject;
     prep.mask_max_image_size = _mask.max_image_size;
     prep.mask_dilate_ratio = _mask.boundary_ratio();

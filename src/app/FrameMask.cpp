@@ -1276,7 +1276,10 @@ void fold_segment(std::vector<uint8_t>& mask, int w, int h, const std::vector<ui
         for (int x = 0; x < w; x++) {
             const int sx = mw == w ? x : std::min(mw - 1, (int)((float)x / w * mw));
             uint8_t& o = mask[(size_t)y * w + x];
-            if (o && match[(size_t)sy * mw + sx] == 0) o = kMaskSegment;
+            // Keep only what the stencil already keeps: the lens tube is
+            // black, so a geometry model calls it sky, and promoting it to
+            // segment would put the tube back into training.
+            if (o == kMaskKeep && match[(size_t)sy * mw + sx] == 0) o = kMaskSegment;
         }
     }
 }

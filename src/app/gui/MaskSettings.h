@@ -5,6 +5,7 @@
 // whole capture, and saved into a dataset preset -- everything here except the
 // clicks, which belong to the frames they were drawn on.
 
+#include "app/MaskDefaults.h"
 #include "app/gui/DatasetPrep.h"   // MaskClick
 
 #include <string>
@@ -13,9 +14,14 @@
 namespace gui {
 
 struct MaskSettings {
-    std::string prompt;              // "people; cars"
-    std::string negative_prompt;
+    // The rig's own operator and their clothes, unless the user says
+    // otherwise (app/MaskDefaults.h).
+    std::string prompt = app::kMaskPrompt;
+    std::string negative_prompt = app::kMaskNegativePrompt;
     std::string feature_prompt;      // "sky; cloud": PrepJob::mask_feature_prompt
+    // The sky from MoGe's validity head rather than from feature_prompt: a
+    // phrase answers "sky" with a white ceiling indoors (app/MaskDefaults.h).
+    bool sky = app::kMaskSky;
     bool keep_subject = false;       // prompt names what to KEEP
     // How far the boundary moves from where the model drew it, as a share of
     // the object's own size. Two, because the polarities want opposite

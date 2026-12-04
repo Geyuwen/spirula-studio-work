@@ -7,6 +7,7 @@
 #include "data/JsonWrite.h"
 #include "external/stb_image_write.h"
 #include "nn/Device.h"
+#include "moge/model/Fetch.h"
 #include "sfm/core/Exif.h"
 #include <cstdio>
 #include "nn/core/Parallel.h"
@@ -52,12 +53,19 @@ void write_mask_manifest_record(std::ostream& output, const std::string& record)
 }
 
 std::string mask_worker_recipe(const sam::MaskOptions& o, const std::string& gamut,
-                               std::optional<bool> linear, const std::string& exposure) {
+                               std::optional<bool> linear, const std::string& exposure,
+                               bool sky, const SkyOptions& sky_options) {
     JsonWriter w;
     const std::string model_hash = spirula::sha256_file(o.model);
     const std::string detector_hash = o.detector.empty() ? "" : spirula::sha256_file(o.detector);
     if (model_hash.empty() || (!o.detector.empty() && detector_hash.empty()))
         throw std::runtime_error("Mask worker requires resolved local model files");
+    // The sky model is a third checkpoint whose bytes the recipe has to pin for
+    // the same reason as the other two: a re-run must not silently get another.
+    const std::string sky_hash =
+        sky ? spirula::sha256_file(moge::resolve_model(sky_options.model)) : "";
+    if (sky && sky_hash.empty())
+        throw std::runtime_error("Mask worker requires a resolved local sky model");
     w.object().field("model", o.model).field("detector", o.detector)
         .field("model_sha256", model_hash).field("detector_sha256", detector_hash)
         .field("detector_threshold", o.detector_threshold).field("text", o.text)
@@ -67,7 +75,10 @@ std::string mask_worker_recipe(const sam::MaskOptions& o, const std::string& gam
         .field("nms", o.nms).field("detect_every", o.detect_every)
         .field("memory_frames", o.memory_frames).field("max_size", o.max_size)
         .field("img_size", o.img_size).field("gamut", gamut).field("exposure", exposure)
-        .field("linear", linear ? (*linear ? 1 : 0) : -1).key("seeds").array();
+        .field("linear", linear ? (*linear ? 1 : 0) : -1)
+        .field("sky", sky).field("sky_model", sky ? sky_options.model : std::string())
+        .field("sky_model_sha256", sky_hash).field("sky_threshold", sky_options.threshold)
+        .field("sky_tokens", sky_options.num_tokens).key("seeds").array();
     for (const auto& seed : o.seeds) {
         w.object().field("object", seed.object).field("frame", std::to_string(seed.frame));
         auto points = [&](const char* key, const auto& values) {
@@ -90,6 +101,8 @@ int mask_worker_main(const std::string& device) {
     try {
         nn::configure_device(device);
         sam::Masker masker;
+        SkyModel sky_model;
+        bool sky = false;
         std::string immutable_recipe, request;
         bool temporal_done = false;
         while (worker_read_frame(request)) {
@@ -138,6 +151,17 @@ int mask_worker_main(const std::string& device) {
                     throw std::runtime_error("Mask model identity changed before initialization");
                 std::string error;
                 if (!masker.init(o, error)) throw std::runtime_error(error);
+                sky = required(config, "sky").as_bool();
+                if (sky) {
+                    SkyOptions so;
+                    so.model = required(config, "sky_model").as_string();
+                    so.threshold = (float)required(config, "sky_threshold").as_double();
+                    so.num_tokens = (int)required(config, "sky_tokens").as_int();
+                    if (spirula::sha256_file(moge::resolve_model(so.model)) !=
+                        required(config, "sky_model_sha256").as_string())
+                        throw std::runtime_error("Mask sky model identity changed before initialization");
+                    if (!sky_model.load(so, error)) throw std::runtime_error(error);
+                }
             } else if (immutable_recipe != recipe || (temporal && temporal_done)) {
                 throw std::runtime_error("Mask worker recipe/sequence changed in flight");
             }
@@ -183,6 +207,13 @@ int mask_worker_main(const std::string& device) {
                 const bool want_feature = required(item, "feature").as_bool();
                 if (!masker.run(image, mask, nullptr, std::stoll(required(item, "frame").as_string()), want_feature ? &feature : nullptr))
                     throw std::runtime_error(masker.lastError());
+                if (sky && required(item, "feature").as_bool()) {
+                    // MoGe's sky replaces the phrased one: it is what the run
+                    // asked for whenever both are available.
+                    std::string sky_error;
+                    if (!sky_model.predict(image, feature, sky_error))
+                        throw std::runtime_error(sky_error);
+                }
                 const std::string root = required(item, "stage").as_string();
                 writers.wait();
                 std::filesystem::create_directories(root);

@@ -84,6 +84,7 @@ namespace {
     X("mask_prompt",                mask.prompt)                              \
     X("mask_negative_prompt",       mask.negative_prompt)                     \
     X("mask_feature_prompt",        mask.feature_prompt)                      \
+    X("mask_sky",                   mask.sky)                                 \
     X("mask_keep_subject",          mask.keep_subject)                        \
     X("mask_dilate_ratio",          mask.dilate_ratio)                        \
     X("mask_shrink_ratio",          mask.shrink_ratio)                        \
@@ -216,7 +217,9 @@ bool is_dataset_preset_name(const std::string& name) {
 bool dataset_apply_preset(DatasetSettings& s, const std::string& name) {
     if (name == "general") {
         // The base settings, so that picking it is a reset rather than a
-        // change: what a freshly opened capture would have had.
+        // change: what a freshly opened capture would have had -- which now
+        // includes the shell, the operator and the sky (app/MaskDefaults.h).
+        s = DatasetSettings{};
         return true;
     }
     if (name == "360-camera") {

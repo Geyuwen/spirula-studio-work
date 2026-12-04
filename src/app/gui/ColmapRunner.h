@@ -153,10 +153,11 @@ struct ColmapJob {
     std::string vocab_tree_path;         // "" = auto find / download
 
     // AI masking
-    bool mask_enable = false;
-    std::string mask_prompt;             // "people; cars; ..."
-    std::string mask_negative_prompt;
+    bool mask_enable = true;             // see PrepJob: on unless told otherwise
+    std::string mask_prompt = app::kMaskPrompt;
+    std::string mask_negative_prompt = app::kMaskNegativePrompt;
     std::string mask_feature_prompt;     // what features skip, training keeps
+    bool mask_sky = app::kMaskSky;       // MoGe's validity head, not a phrase
     bool mask_keep_subject = false;      // prompt names what to KEEP
     std::string mask_model_path;
     std::string mask_detector_path;      // Grounding DINO, when one is paired

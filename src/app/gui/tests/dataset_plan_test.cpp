@@ -64,6 +64,7 @@ SfmJob video_job(const fs::path& ws) {
     j.prep.mask_enable = true;
     j.prep.mask_prompt = "person";
     j.prep.mask_feature_prompt = "sky";
+    j.prep.mask_sky = false;   // the phrased sky this fixture is about
     j.prep.mask_model_path = "/cache/sam3.pt";
     j.prep.mask_detector_path = "/cache/gdino.onnx";
     j.camera_model = "thin-prism-fisheye";

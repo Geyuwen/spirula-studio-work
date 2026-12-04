@@ -91,6 +91,7 @@ list(APPEND SS_TOOL_SOURCES
      ${SS_SRC}/app/LogLuts.cpp
      ${SS_SRC}/app/FrameMask.cpp
      ${SS_SRC}/app/FrameMaskSvg.cpp
+     ${SS_SRC}/app/MaskDefaults.cpp
      ${SS_SRC}/app/FrameLook.cpp
      ${SS_SRC}/app/FrameMotion.cpp
      ${SS_SRC}/app/FrameSharpness.cpp
@@ -160,10 +161,12 @@ if(SS_BUILD_SAM)
     # The masking loop both `sam track` and the dataset screen run, and the
     # `sam --mask-worker` child it can hand frames to.
     add_library(ss_mask_worker STATIC ${SS_SRC}/app/MaskWorker.cpp ${SS_SRC}/app/MaskFrames.cpp
-                ${SS_SRC}/app/DepthPng.cpp)
+                ${SS_SRC}/app/SkyMask.cpp ${SS_SRC}/app/DepthPng.cpp)
     target_include_directories(ss_mask_worker PRIVATE ${SS_SRC} ${CMAKE_BINARY_DIR})
     target_compile_options(ss_mask_worker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SPLAT_CXX_FLAGS}>)
-    target_link_libraries(ss_mask_worker PUBLIC ss_sam ss_inference_worker ss_i18n)
+    # ss_moge: the sky a run masks comes from MoGe's validity head
+    # (app/SkyMask.h), which this loop runs beside the segmenter.
+    target_link_libraries(ss_mask_worker PUBLIC ss_sam ss_moge ss_inference_worker ss_i18n)
     set_property(TARGET ss_mask_worker PROPERTY CXX_STANDARD 17)
     add_executable(mask_worker_parity_test
         ${SS_SRC}/app/tests/mask_worker_parity_test.cpp
@@ -638,6 +641,7 @@ add_executable(frame_mask_test
     ${SS_SRC}/app/tests/frame_mask_test.cpp
     ${SS_SRC}/app/FrameMask.cpp
     ${SS_SRC}/app/FrameMaskSvg.cpp
+    ${SS_SRC}/app/MaskDefaults.cpp
     ${SS_SRC}/app/FrameLook.cpp)
 ss_configure_app(frame_mask_test)
 
@@ -825,6 +829,7 @@ if(SS_BUILD_GUI)
     add_executable(dataset_prep_test
         ${SS_SRC}/app/gui/tests/dataset_prep_test.cpp
         ${SS_SRC}/app/gui/DatasetPrep.cpp
+        ${SS_SRC}/app/MaskDefaults.cpp
         ${SS_SRC}/app/gui/HeifPhoto.cpp
         ${SS_SRC}/app/gui/FrameSelect.cpp
         ${SS_SRC}/app/gui/PickSheet.cpp
@@ -876,6 +881,7 @@ if(SS_BUILD_GUI)
         ${SS_SRC}/app/gui/SfmOptions.cpp
         ${SS_SRC}/app/gui/DatasetRecord.cpp
         ${SS_SRC}/app/gui/DatasetPrep.cpp
+        ${SS_SRC}/app/MaskDefaults.cpp
         ${SS_SRC}/app/gui/HeifPhoto.cpp
         ${SS_SRC}/app/gui/FrameSelect.cpp
         ${SS_SRC}/app/gui/PickSheet.cpp

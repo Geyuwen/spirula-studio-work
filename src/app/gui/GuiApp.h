@@ -1201,7 +1201,7 @@ private:
     PartChoice _part_choice[kNumModelParts] = {};
     std::string _part_choice_for;
     bool _resume = true;
-    bool _mask_enable = false;
+    bool _mask_enable = true;      // the shell, the operator, the sky: defaults
     // Hide what the masks cover from feature detection too, not only from
     // training (SfmJob::mask_features).
     bool _mask_features = true;

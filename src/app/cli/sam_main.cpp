@@ -121,6 +121,7 @@ void usage() {
     help_row("--keep-prompted", H::trk_keep_prompted);
     help_row("--remove-prompted", H::trk_remove_prompted);
     help_row("--dilate-ratio <f>", H::mask_dilate);
+    help_row("--sky", H::opt_sky);
     help_row("--overlay", H::trk_overlay);
     help_row("--worker-devices <uuid,...>", H::trk_worker_devices);
     std::fprintf(stderr, "\n");
@@ -217,6 +218,8 @@ struct Options {
     // `mask`
     std::string shape_spec, mask_image, preview;
     bool print_only = false, replace = false;
+    // `track`: the sky from MoGe's validity head, folded in as kMaskSegment.
+    bool sky = false;
     app::BorderDetectOptions border;
 };
 
@@ -278,6 +281,7 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.dilate_ratio = std::strtof(next("--dilate-ratio"), nullptr);
         else if (a == "--max-frames") o.max_frames = std::atoi(next("--max-frames"));
         else if (a == "--img-size") o.img_size = std::atoi(next("--img-size"));
+        else if (a == "--sky") o.sky = true;
         else if (a == "--shape") o.shape_spec = next("--shape");
         else if (a == "--mask-image") o.mask_image = next("--mask-image");
         else if (a == "--preview") o.preview = next("--preview");
@@ -548,7 +552,10 @@ int cmd_track(const Options& o) {
     job.linear = o.image_is_linear;
     job.exposure = o.image_exposure_text;
     job.train = app::mask_has_target(job.mask);
-    job.features = app::mask_has_features(job.mask);
+    // One feature channel: a named phrase answers it, and --sky asks the model
+    // instead, so a run that named both still writes one mask.
+    job.features = !o.sky && app::mask_has_features(job.mask);
+    job.sky = o.sky;
     const bool write = !o.out_dir.empty();
     for (size_t f = 0; f < files.size(); ++f) {
         char name[32];

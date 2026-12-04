@@ -304,6 +304,7 @@ void ColmapRunner::take_masking(PrepJob& prep) {
     prep.mask_model_path = _live.mask_model_path;
     prep.mask_detector_path = _live.mask_detector_path;
     prep.mask_detector_threshold = _live.mask_detector_threshold;
+    prep.mask_sky = _live.mask_sky;
 }
 
 void ColmapRunner::cancel() { _cancel = true; }
@@ -485,6 +486,7 @@ PrepJob ColmapRunner::prep_job(const ColmapJob& job) {
     pj.mask_model_path = job.mask_model_path;
     pj.mask_detector_path = job.mask_detector_path;
     pj.mask_detector_threshold = job.mask_detector_threshold;
+    pj.mask_sky = job.mask_sky;
     return pj;
 }
 

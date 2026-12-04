@@ -1590,6 +1590,34 @@ SS_MSG(mh_shape,
     RU("взять эти фигуры вместо поиска края; ';' разделяет их, а '-' в начале наоборот вырезает фигуру.\n- Путь, оканчивающийся на .svg, читает фигуры, сохранённые в интерфейсе;\n- файл, сохранённый для одной камеры, подтягивает остальные файлы своего набора, каждый для своей папки камеры"),
     TR("kenar aramak yerine bu biçimleri kullan; ';' ayırır, baştaki '-' ise biçimin içini tersine keser.\n- .svg ile biten bir yol, arayüzün kaydettiği biçimleri okur;\n- tek bir kamera için kaydedilmiş bir dosya, takımının geri kalanını da getirir, her biri kendi kamera klasörü için"));
 
+SS_MSG(opt_sky,
+    EN("take the sky from MoGe's validity head instead of a phrase, and write "
+       "it as the segment class (needs moge2-vitb)"),
+    JA("空をフレーズではなく MoGe の有効性ヘッドから取り、セグメント種別として書き"
+       "出します（moge2-vitb が必要）"),
+    ZH_HANS("天空改用 MoGe 的有效性头来取，而不是提示词，并写成 segment 类（需要 "
+            "moge2-vitb）"),
+    ZH_HANT("天空改用 MoGe 的有效性頭來取，而不是提示詞，並寫成 segment 類（需要 "
+            "moge2-vitb）"),
+    KO("하늘을 문구가 아니라 MoGe 의 유효성 헤드에서 가져와 세그먼트 클래스로 기록"
+       "합니다 (moge2-vitb 필요)"),
+    DE("Himmel aus MoGes Gültigkeitskopf statt aus einer Phrase, als "
+       "Segmentklasse geschrieben (braucht moge2-vitb)"),
+    FR("ciel issu de la tête de validité de MoGe plutôt que d'une phrase, "
+       "écrit comme classe segment (nécessite moge2-vitb)"),
+    ES("cielo desde la cabeza de validez de MoGe en vez de una frase, escrito "
+       "como clase segmento (requiere moge2-vitb)"),
+    PT("céu vindo da cabeça de validade do MoGe em vez de uma frase, gravado "
+       "como classe de segmento (precisa de moge2-vitb)"),
+    IT("cielo dalla testa di validità di MoGe invece che da una frase, scritto "
+       "come classe segmento (serve moge2-vitb)"),
+    NL("hemel uit MoGe's geldigheidskop in plaats van een frase, geschreven "
+       "als segmentklasse (vereist moge2-vitb)"),
+    RU("небо из головы валидности MoGe, а не из фразы, пишется классом "
+       "segment (нужен moge2-vitb)"),
+    TR("gökyüzünü bir ifade yerine MoGe'nin geçerlilik başından al ve segment "
+       "sınıfı olarak yaz (moge2-vitb gerekir)"));
+
 SS_MSG(mh_shrink,
     EN("pull the found boundary inwards, as a fraction of its radius "
        "(default 0.01); the outermost pixels of a lens circle are dim and "

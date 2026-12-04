@@ -125,6 +125,8 @@ void test_rerun_reapplies_corrections() {
     const fs::path photos = root / "photos", ws = root / "dataset";
     for (int i = 0; i < 3; i++) write_jpg(photos / (std::string(1, (char)('a' + i)) + ".jpg"), W, H, i);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::InPlace;
     gui::PrepInput in;
@@ -230,6 +232,8 @@ void test_per_camera_stencil() {
         write_jpg(photos / "cam1" / f, W, H, 1);
     }
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::InPlace;
     gui::PrepInput in;
@@ -293,6 +297,8 @@ void test_shared_border() {
     auto run = [&](bool share, std::vector<uint8_t>& ma, std::vector<uint8_t>& mb) {
         const fs::path ws = root / (share ? "shared" : "own");
         gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
         job.workspace = ws.string();
         gui::PrepInput one, two;
         one.path = a.string();
@@ -339,6 +345,8 @@ void test_nested_input_stencils() {
         write_jpg(b / f, W, H, 1);
     }
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     gui::PrepInput lone, scan;
     lone.path = a.string();
@@ -444,6 +452,8 @@ void test_model_masking_needs_segmentation() {
     const fs::path photos = root / "photos";
     for (int i = 0; i < 3; i++) write_jpg(photos / (std::string(1, (char)('a' + i)) + ".jpg"), 64, 48, i);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = (root / "dataset").string();
     job.photo_import = gui::PhotoImport::InPlace;
     job.mask_enable = true;
@@ -472,6 +482,8 @@ void test_heif_folder() {
           "a .HEIC is a photo, whatever its case");
 
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::InPlace;
     job.ffmpeg_exe = (root / "no-such-ffmpeg").string();
@@ -535,6 +547,8 @@ void test_skipped_photos() {
         for (int i = 0; i < 8; i++)
             write_squares(photos / ("p" + std::to_string(i) + ".png"), i == 2 || i == 5 ? 30 : 1);
         gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
         job.workspace = ws.string();
         job.photo_import = c.import;
         skip_blurry(job, 5.0f);
@@ -593,6 +607,8 @@ void test_frames_reel_counts_images() {
             write_jpg(root / "rig" / cam / ("r" + std::to_string(i) + ".jpg"), 16, 12, i);
     for (int i = 0; i < 2; i++) write_jpg(root / "dual" / ("d" + std::to_string(i) + ".insp"), 32, 16, i);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     for (const char* name : {"phone", "rig", "dual"}) {
@@ -622,6 +638,8 @@ void test_packed_photo_one_lens() {
     const fs::path ws = root / "dataset";
     for (int i = 0; i < 3; i++) write_jpg(root / "dual" / ("d" + std::to_string(i) + ".insp"), 32, 16, i);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     gui::PrepInput in;
@@ -685,6 +703,8 @@ void test_packed_photo_keeps_exif() {
     for (const char* name : {"IMG_0001.insp", "IMG_0002.insp"})
         write_insp_with_exif(root / "dual" / name);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     gui::PrepInput in;
@@ -743,6 +763,8 @@ void test_sort_in_place() {
     for (int i = 0; i < 8; i++)
         write_squares(photos / ("p" + std::to_string(i) + ".png"), i == 2 || i == 5 ? 30 : 1);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     gui::PrepInput in;
@@ -811,6 +833,8 @@ void test_sort_rig_in_place() {
         write_squares(photos / "cam1" / name, i == 3 ? 30 : 1);
     }
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     gui::PrepInput in;
@@ -875,6 +899,8 @@ void test_sort_folders_not_rig() {
         write_squares(photos / "day2" / ("b" + std::to_string(i) + ".png"), i == 3 ? 30 : 1);
     }
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     job.photo_import = gui::PhotoImport::Copy;
     gui::PrepInput in;
@@ -927,6 +953,8 @@ static void test_source_hash_overlap() {
         return hash.hex();
     };
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = (root / "dataset").string();
     gui::PrepInput input;
     input.path = source.string();
@@ -1020,6 +1048,8 @@ void test_source_aware_video_resume() {
     for (int i = 1; i <= 3; ++i)
         write_jpg(ws / "images" / ("frame_00000" + std::to_string(i) + ".jpg"), 16, 12, i);
     gui::PrepJob job;
+    // No model in this build: the fixtures here are about the stencil seam.
+    job.mask_enable = false;
     job.workspace = ws.string();
     gui::PrepInput input;
     input.path = source.string();

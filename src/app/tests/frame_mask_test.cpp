@@ -2,10 +2,12 @@
 // in core/PolygonFill.h against a ray cast, the path spelling round trip,
 // the path fill on a non-square frame, the ordered composition rule, brush
 // strokes, pen curves, the SVG file form (app/FrameMaskSvg.h), and a
-// stencil resolved per camera folder.
+// stencil resolved per camera folder, and the defaults every run starts from
+// (app/MaskDefaults.h).
 
 #include "app/FrameMask.h"
 #include "app/FrameMaskSvg.h"
+#include "app/MaskDefaults.h"
 #include "core/CubicBezier.h"
 #include "core/PolygonFill.h"
 #include "core/SourcePath.h"
@@ -840,7 +842,84 @@ void test_camera_sets() {
 
 }  // namespace
 
+// What a capture gets when nobody drew anything: one ellipse, in front, and
+// nothing put on top of a stencil that already decided.
+void test_default_shell() {
+    app::FrameStencil bare;
+    app::apply_default_shell(bare);
+    check(bare.mask.shapes.size() == 1, "default shell: one shape added");
+    if (bare.mask.shapes.size() == 1) {
+        const app::MaskShape& s = bare.mask.shapes.front();
+        check(s.kind == app::MaskShape::Kind::Ellipse && !s.remove,
+              "default shell: a keep-ellipse");
+        check(s.rx == app::kShellRadius && s.ry == app::kShellRadius,
+              "default shell: the measured radius");
+        check(s.cx == app::kShellCenter && s.cy == app::kShellCenter,
+              "default shell: centred");
+    }
+
+    // The radius has to be the one the sweep picked, or the fringe is back.
+    check(app::kShellRadius == 0.45f, "default shell: 0.45 as measured");
+
+    // A stencil that already answers is left alone -- three ways of answering.
+    app::FrameStencil fitted;
+    fitted.detect_border = true;
+    app::apply_default_shell(fitted);
+    check(fitted.mask.shapes.empty(), "default shell: a border fit is kept");
+
+    app::FrameStencil drawn;
+    drawn.mask.shapes.push_back({});
+    drawn.mask.shapes.back().kind = app::MaskShape::Kind::Rect;
+    drawn.mask.shapes.back().cx = 0.1f;
+    app::apply_default_shell(drawn);
+    check(drawn.mask.shapes.size() == 1, "default shell: drawn shapes are kept");
+
+    // Applying twice must not stack two shells: the prep path may run again.
+    app::FrameStencil twice;
+    app::apply_default_shell(twice);
+    app::apply_default_shell(twice);
+    check(twice.mask.shapes.size() == 1, "default shell: idempotent");
+
+    // The shell has to actually cut: rasterized, it keeps ~63.6% of the frame.
+    std::vector<uint8_t> px;
+    std::string err;
+    app::FrameMask fm = twice.mask;
+    check(app::rasterize_frame_mask(fm, 512, 512, px, err),
+          "default shell: rasterizes");
+    size_t kept = 0;
+    for (uint8_t p : px) kept += p != 0;
+    const double share = (double)kept / (double)px.size();
+    check(share > 0.60 && share < 0.67,
+          "default shell: keeps ~63.6% (got " + std::to_string(share * 100.0) + "%)");
+
+    // And the four corners are what it takes: a fisheye's shell is there.
+    check(!px[0] && !px[511] && !px[(size_t)511 * 512],
+          "default shell: corners go");
+
+    // The prompt reaches clothes, which is what the operator is wearing.
+    const std::string prompt = app::kMaskPrompt;
+    for (const char* word : {"person", "clothing", "sleeve", "pants", "shoes", "phone"})
+        check(prompt.find(word) != std::string::npos,
+              std::string("default prompt names ") + word);
+    check(app::kMaskSky, "default: the sky is masked");
+
+    // A geometry model calls the black outside the lens "no answer", so the
+    // sky must not promote the shell back into training: ignore stays ignore.
+    std::vector<uint8_t> shell = px;
+    for (uint8_t& v : shell) v = v ? app::kMaskKeep : app::kMaskIgnore;
+    std::vector<uint8_t> sky((size_t)512 * 512, 255);
+    sky[0] = 0;                                    // the corner, outside the tube
+    for (int y = 200; y < 260; y++)                 // and a patch of real sky
+        for (int x = 200; x < 260; x++) sky[(size_t)y * 512 + x] = 0;
+    app::fold_segment(shell, 512, 512, sky, 512, 512);
+    check(shell[0] == app::kMaskIgnore,
+          "default shell: sky outside the lens stays ignored, not segmented");
+    check(shell[(size_t)230 * 512 + 230] == app::kMaskSegment,
+          "default shell: sky inside the lens becomes the segment class");
+}
+
 int main() {
+    test_default_shell();
     test_fill_matches_ray_cast();
     test_path_spelling();
     test_path_fill();

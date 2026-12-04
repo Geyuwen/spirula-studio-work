@@ -1721,9 +1721,11 @@ bool DatasetPrep::run(const PrepJob& job_in, PrepResult& out, std::string& error
     subject = job.mask_enable && sam::is_subject_model(job.mask_model_path);
 #endif
     // The sky goes into masks/ as the segment class, so masks an input
-    // brought are folded into a copy like a stencil.
+    // brought are folded into a copy like a stencil. It comes from MoGe's
+    // validity head unless a phrase was named (PrepJob::mask_sky).
     const bool want_features =
-        job.mask_enable && !subject && !job.mask_feature_prompt.empty();
+        job.mask_enable && !subject &&
+        (job.mask_sky || !job.mask_feature_prompt.empty());
 
     if (reads_photos_in_place(job.inputs, job.photo_import)) {
         // Photos are referenced where they are, not copied: a 40 GB folder of
@@ -2113,6 +2115,11 @@ bool DatasetPrep::run(const PrepJob& job_in, PrepResult& out, std::string& error
     // The frames exist now, so what masking is asked to do can still be the
     // answer the user gave while watching them go by.
     if (refresh_masks) refresh_masks(job);
+    // The lens tube, on every capture that did not draw or fit its own
+    // (app/MaskDefaults.cpp). Before the border fit, so a lens the run measured
+    // still wins.
+    if (job.mask_enable && !job.keep_masks)
+        for (PrepInput& in : job.inputs) app::apply_default_shell(in.stencil);
     if (!job.keep_masks) {
         std::vector<std::string> images, masks;
         for (const Prepared& p : per) {
@@ -2123,8 +2130,12 @@ bool DatasetPrep::run(const PrepJob& job_in, PrepResult& out, std::string& error
     }
 
 
-    // Masks kept whole skip both passes below and only name their folders.
-    const bool segment = job.mask_enable && !job.keep_masks;
+    // Kept-whole masks skip both passes and only name their folders. A stencil
+    // alone is no reason to demand a checkpoint: the default shell would then
+    // cost a download.
+    const bool has_mask_target =
+        subject || !job.mask_prompt.empty() || !job.mask_clicks.empty() || want_features;
+    const bool segment = job.mask_enable && !job.keep_masks && has_mask_target;
     if (job.keep_masks)
         log(fmt(lmsg::resume_keep_masks, {(ws / "masks").string()}), /*detail=*/false);
     std::vector<int64_t> mask_planned(job.inputs.size(), 0);
@@ -3981,7 +3992,9 @@ bool DatasetPrep::generate_masks_builtin(const PrepJob& job, const PrepInput& in
     // Nothing named for training still writes masks/ when there is a stencil
     // to put in it, and an all-white one when there is not would be noise.
     const bool write_train = train && (app::mask_has_target(mo) || !in.stencil.empty());
-    const bool write_features = features && app::mask_has_features(mo);
+    // MoGe's sky needs no phrase: the model is the prompt (app/SkyMask.h).
+    const bool write_features =
+        features && (job.mask_sky || app::mask_has_features(mo));
     if (!write_train && !write_features) return true;
 
     // The stencil goes in here rather than in a pass of its own: it is one AND
@@ -4131,7 +4144,10 @@ bool DatasetPrep::generate_masks_builtin(const PrepJob& job, const PrepInput& in
     masking.linear = color.linear;
     masking.exposure = job.image_exposure;
     masking.train = write_train;
-    masking.features = write_features;
+    // A phrased sky and MoGe's are one channel: the phrase is what a text
+    // model answered, so when both were asked for the model wins (MaskFrames).
+    masking.features = write_features && !job.mask_sky;
+    masking.sky = write_features && job.mask_sky;
     masking.scratch = fs::path(job.workspace) / ".spirula-mask-attempts";
     for (size_t k = 0; k < todo.size(); ++k)
         masking.frames.push_back({files[todo[k]], todo_dst[k].path, ids[todo[k]],

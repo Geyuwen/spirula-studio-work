@@ -5,6 +5,7 @@
 // Feature phrases (the sky) go into the same mask as kMaskSegment
 // (app/FrameMask.h), so SfM drops them and training keeps them.
 
+#include "app/SkyMask.h"
 #include "nn/io/Image.h"
 #include "sam/Masking.h"
 #include "sfm/core/Exif.h"
@@ -35,6 +36,11 @@ struct MaskFramesJob {
     std::vector<MaskFrame> frames;
     bool train = true;              // the prompted mask; false starts from all-keep
     bool features = false;          // `feature_text`, folded in as kMaskSegment
+    // The sky from MoGe's validity head rather than from a phrase, folded in as
+    // kMaskSegment exactly where `features` puts a prompted sky. Off by default:
+    // it costs one more model, and a dataset with no sky in it gains nothing.
+    bool sky = false;
+    SkyOptions sky_options;
     // Canonical "uuid:" selectors, one child each; empty masks in process.
     std::vector<std::string> workers;
     // Worker staging, on the outputs' volume so publishing is a rename.
