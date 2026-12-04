@@ -1,5 +1,7 @@
 {
+  "identity": {"uuid": "ae961b83-7de4-4483-ba7d-969c0ce1844c"},
   "tasks": {
+    "20261204-0927-0ee1-mask-默认值落地与实测可视化": {"category": null, "created": "2026-12-04 09:27:01", "creator": "ae961b83-7de4-4483-ba7d-969c0ce1844c", "creator_name": "gyw", "finished": null, "owner": "ae961b83-7de4-4483-ba7d-969c0ce1844c", "owner_name": "gyw", "started": "2026-12-04 09:27:01", "status": "doing", "tags": ["mask", "外壳", "天空", "可视化"], "title": "mask 默认值落地与实测可视化", "updated": "2026-12-04 09:27:01", "worklog": "worklog/202612/04-0927-0ee1-mask-默认值落地与实测可视化.md"}
   },
   "version": "20261022000000"
 }
