@@ -880,7 +880,8 @@ void test_default_shell() {
     app::apply_default_shell(twice);
     check(twice.mask.shapes.size() == 1, "default shell: idempotent");
 
-    // The shell has to actually cut: rasterized, it keeps ~63.6% of the frame.
+    // Rasterized, 0.45 keeps ~63.6%: it takes the barrel's grey ramp, which is
+    // the band the detector mistakes for clothing (docs/notes/mask-defaults.md).
     std::vector<uint8_t> px;
     std::string err;
     app::FrameMask fm = twice.mask;
@@ -898,9 +899,16 @@ void test_default_shell() {
 
     // The prompt reaches clothes, which is what the operator is wearing.
     const std::string prompt = app::kMaskPrompt;
-    for (const char* word : {"person", "clothing", "sleeve", "pants", "shoes", "phone"})
+    for (const char* word : {"person", "worker", "sleeve", "pants", "shoes", "phone"})
         check(prompt.find(word) != std::string::npos,
               std::string("default prompt names ") + word);
+
+    // Four terms are out: each one matches the barrel's grey ramp on its own
+    // and rings the whole frame, and the shell already covers that ramp.
+    for (const char* word : {"clothing", "handbag", "mobile phone", "photographer",
+                             "visitor"})
+        check(prompt.find(word) == std::string::npos,
+              std::string("default prompt drops ") + word);
     check(app::kMaskSky, "default: the sky is masked");
 
     // A geometry model calls the black outside the lens "no answer", so the

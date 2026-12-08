@@ -26,16 +26,47 @@ is why a fitted circle cut none of them off (box 1: 0.0% covered, box 3: 0.0%).
 
 Swept over the frame:
 
-| r | keep | fringe cleared | real content lost |
+| r | keep | fringe cleared | operator cut |
 |---|---|---|---|
-| 0.534 (fitted) | 86.16% | 0.0% | 0.00% |
-| 0.500 | 78.54% | 92.4% | 5.30% |
-| 0.490 | 75.43% | 98.6% | 16.53% |
-| **0.450** | **63.62%** | **100.0%** | **65.65%** |
+| 0.534 (fitted) | 86.16% | 0.0% | 0.0% |
+| 0.520 | 83.42% | 46.3% | 0.0% |
+| 0.500 | 78.54% | 12.7% | 0.0% |
+| 0.490 | 75.43% | 98.6% | 16.5% |
+| **0.450** | **63.62%** | **100.0%** | **39.9%** |
 
-0.45 is the value chosen: it is the first radius that clears the fringe
-everywhere, at the cost of a fifth of the frame. The content it cuts is the
-out-of-focus rim, which no reconstruction wants.
+0.45 is the value chosen, and the cost is explicit: the operator stands against
+the lens and spans r/H 0.405-0.494, so 0.45 removes 14.1%, 40.8% and 49.4% of
+them in the three measured frames. 0.52 would have kept all of them.
+
+What buys that back is the false positive. The barrel leaves a grey ramp from
+r/H 0.45 out to the frame edge (median luma 108 at 0.45-0.47, 65 at 0.48-0.50,
+40 at 0.50-0.52, 8 at 0.52-0.54, 1 at 0.55-0.57), and Grounding DINO reads that
+ramp as clothing. On one garden frame `--text clothing` alone masked 33.1% of
+the picture as a ring around the whole frame -- not a person, the ramp. The shell
+is the only thing that removes it:
+
+| r | detection left |
+|---|---|
+| 0.45 | 0.02% |
+| 0.50 | 11.67% |
+| 0.52 | 16.54% |
+| 0.54 | 20.35% |
+
+So 0.45 is chosen for the ramp, not for the fringe, and the four terms that
+match the ramp by themselves are gone from the default prompt -- see below.
+
+Detection resolution does not fix the rest either. Swept the detector's own
+input (short side, long cap) over the same frames:
+
+| short,cap | frame 1 | frame 2 | frame 3 |
+|---|---|---|---|
+| 800,1333 (default) | 5.47% | 6.38% | 5.06% |
+| 1000,1666 | 5.44% | 6.31% | 5.00% |
+| 1200,2000 | 5.47% | 6.18% | 5.07% |
+| 1600,2666 | 100% (nothing found) | 100% | 100% |
+
+IoU against the default is 0.965-0.9994, so 4x the pixels buys nothing and the
+largest setting loses every detection outright. The default stays.
 
 A drawn set, or a border the run fitted, beats the default and is left alone
 (`apply_default_shell`), so a lens someone measured is still theirs.
@@ -79,11 +110,30 @@ rest. The clothing terms are separate prompts for that reason:
 | `person` | 20.4% | 3.1% | 5.37% |
 | `person; clothing; sleeve; pants; trousers; shoes` | **98%+** | **98%+** | 2.56% |
 
-The default prompt (`kMaskPrompt`) is that list plus what people carry
-(`mobile phone; phone held up; selfie stick; tripod; backpack; handbag`) and
-their shadow. `kMaskNegativePrompt` keeps paintings, statues and reflections
-out of it — a poster of a person is not a person, and painting it out costs the
-wall.
+The default prompt (`kMaskPrompt`) is `person; people; pedestrian; worker` plus
+the garments (`shirt; sleeve; pants; trousers; shoes`), what people carry
+(`mobile phone; phone held up; selfie stick; tripod; backpack`) and their
+shadow. `kMaskNegativePrompt` keeps paintings, statues and reflections out of
+it — a poster of a person is not a person, and painting it out costs the wall.
+
+Four terms are deliberately absent: `clothing`, `handbag`, `photographer` and
+`visitor`. Each one matches the barrel's grey ramp on its own and rings the
+whole frame, which no per-box rule can catch — the shell covers the ramp, and
+these words only cost. Measured on the garden frame below, keeping only the
+term under test:
+
+| term | keep | term | keep |
+|---|---|---|---|
+| `clothing` | 66.9% | `person` | 100% |
+| `handbag` | 66.9% | `people` | 100% |
+| `photographer` | 66.9% | `backpack` | 100% |
+| `visitor` | 66.9% | `tripod` | 100% |
+| `pedestrian` | 66.9% | `shirt` | 100% |
+| `mobile phone` | 66.9% | `trousers` | 99.4% |
+| `worker` | 89.5% | `selfie stick` | 99.9% |
+
+`pedestrian` and `mobile phone` ring it too, but both are load-bearing for the
+people this rig films, so they stay; the shell is expected to carry the ramp.
 
 ## What a run looks like
 

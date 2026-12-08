@@ -229,9 +229,10 @@ bool dataset_apply_preset(DatasetSettings& s, const std::string& name) {
         s.sfm.camera_model = "thin-prism-fisheye";
         s.colmap.camera_model = "THIN_PRISM_FISHEYE";
         // Whoever holds a 360 camera is in every frame of it, and so are
-        // whatever they carry and their shadow.
+        // whatever they carry and their shadow. visitor and photographer are
+        // out: each rings the frame off the barrel's grey ramp.
         s.sfm.prep.mask_enable = true;
-        s.mask.prompt = "tourist; visitor; pedestrian; photographer; child; person; hand; backpack; "
+        s.mask.prompt = "tourist; pedestrian; child; person; hand; backpack; "
                         "selfie stick; shadow of person";
         // People that are pictures or carvings of people, which the
         // role terms above would otherwise take.
