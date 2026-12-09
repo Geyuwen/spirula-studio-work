@@ -8,6 +8,7 @@
 #include "app/gui/Subprocess.h"
 #include "app/gui/Ui.h"
 #include "app/gui/ViewportPanel.h"
+#include "checkpoint/BackgroundExport.h"
 #include "data/DatasetParser.h"
 #include "i18n/catalog/EditTransform.h"
 #include "i18n/catalog/Gui.h"
@@ -81,6 +82,61 @@ std::string seconds(double t) {
 bool combo_msgs(const char* id, int* cur, const Msg* const* items, int n) {
     std::vector<const Msg*> v(items, items + n);
     return ui::ComboRaw(id, cur, v);
+}
+
+// A stepping drag under the app's own slider skin. The drag stays unquantized:
+// Shift quantizes only what is shown, so the pointer carries the value across a
+// step. Written to move into Ui.h unchanged.
+bool snap_slider(const char* id, float* v, float lo, float hi, float step,
+                 const char* fmt) {
+    return ui::detail::track_slider(
+        false, 0.0,
+        [&] {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float w = std::max(1.0f, ImGui::CalcItemWidth());
+            const float h = ImGui::GetFrameHeight();
+            ui::InvisibleButtonRaw(id, ImVec2(w, h));
+            float* drag = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(id), *v);
+            bool moved = false;
+            if (ImGui::IsItemActivated()) {
+                *drag = std::clamp(lo + (ImGui::GetIO().MousePos.x - p.x) / w * (hi - lo), lo, hi);
+                moved = true;
+            } else if (ImGui::IsItemActive() && ImGui::GetIO().MouseDelta.x != 0.0f) {
+                *drag = std::clamp(*drag + ImGui::GetIO().MouseDelta.x / w * (hi - lo), lo, hi);
+                moved = true;
+            }
+            if (moved) {
+                const bool snap = step > 0.0f && ImGui::GetIO().KeyShift;
+                *v = snap ? std::clamp(std::round(*drag / step) * step, lo, hi) : *drag;
+            }
+            // Tick marks at every stop: what tells a snapping field from an
+            // ordinary slider.
+            if (step > 0.0f) {
+                const float pad = 2.0f;
+                const float usable = std::max(1.0f, w - 2.0f * pad);
+                const float grab = std::min(ImGui::GetStyle().GrabMinSize, usable);
+                const int stops = (int)std::floor((hi - lo) / step) + 1;
+                if (stops <= 60) {
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text, 0.55f);
+                    for (int k = 0; k < stops; k++) {
+                        const float at = lo + (float)k * step;
+                        if (at > hi) break;
+                        const float x = p.x + pad + 0.5f * grab +
+                                        std::clamp((at - lo) / (hi - lo), 0.0f, 1.0f) * (usable - grab);
+                        dl->AddLine(ImVec2(x, p.y + h - 6.0f), ImVec2(x, p.y + h - 1.0f), col, 1.0f);
+                    }
+                }
+            }
+            char text[32];
+            std::snprintf(text, sizeof text, fmt, *v);
+            const ImVec2 ts = ImGui::CalcTextSize(text);
+            ImGui::GetWindowDrawList()->AddText(
+                ImVec2(p.x + (w - ts.x) * 0.5f, p.y + (h - ts.y) * 0.5f),
+                ImGui::GetColorU32(ImGuiCol_Text), text);
+            return moved;
+        },
+        [&] { return ui::detail::slider_fraction(*v, lo, hi, 0); });
 }
 
 }  // namespace
@@ -981,9 +1037,99 @@ void RenderSession::draw_effects_section(float full) {
     // could not become one stays editable here until it is set to none.
     if (_project.fade_in.colour != FadeColour::None) fade(msg::fade_in, _project.fade_in, "fi", true);
     if (_project.fade_out.colour != FadeColour::None) fade(msg::fade_out, _project.fade_out, "fo", false);
-    ::gui::form_label(msg::background.get());
-    if (ui::ColorEdit3Raw("##bg", _project.background, ImGuiColorEditFlags_NoInputs))
-        project_changed();
+    // Backdrop: the title, then the choice and its controls, and a line under
+    // them that never goes away, so the panel keeps its height.
+    {
+        std::string key;
+        for (const SourceInfo& si : _sources)
+            key += (si.view.kind == SourceView::Splats ? si.view.file : std::string()) + "|" +
+                   std::to_string(si.load_id) + "\n";
+        if (key != _sky_for) {
+            _sky_for = key;
+            _sky_line.clear();
+            _sky_all = !_sources.empty();
+            for (size_t i = 0; i < _sources.size(); i++) {
+                const SourceView& v = _sources[i].view;
+                ckpt::Skybox sky;
+                int transfer = 0;
+                bool linear = false;
+                if (v.kind != SourceView::Splats || v.file.empty() ||
+                    !ckpt::load_skybox(fs::u8path(v.file).parent_path(), sky, transfer, linear)) {
+                    _sky_all = false;
+                } else if (i == 0) {
+                    _sky_line = sky.format == ckpt::Skybox::Format::Sh
+                                    ? format(msg::background_sky_sh, {sky.size})
+                                    : format(msg::background_sky_sv, {sky.size});
+                }
+            }
+        }
+    }
+    ui::Text(msg::background);
+    const bool sky_backdrop = _project.backdrop == (int)Backdrop::Sky;
+    const std::string& img = _project.background_image;
+    const std::string img_error = sky_backdrop && !img.empty() ? _frames.image_error(img) : "";
+    {
+        static const Msg* kBackdrops[] = {&msg::background_image, &msg::background_colour};
+        int bd = std::clamp(_project.backdrop, 0, kNumBackdrops - 1);
+        ImGui::SetNextItemWidth(px(160.0f));
+        if (combo_msgs("##backdrop", &bd, kBackdrops, kNumBackdrops)) {
+            _project.backdrop = bd;
+            project_changed();
+        }
+        ui::help_on_hover(msg::background_help);
+        // The picker belongs to the image backdrop; the colour one has none.
+        if (sky_backdrop) {
+            ImGui::SameLine();
+            if (ui::IconButtonRaw("##bgbrowse", Icon::Folder) && _pick)
+                _pick(Pick::Background,
+                      img.empty() ? std::string() : fs::u8path(img).parent_path().u8string(), "");
+            ui::help_on_hover(msg::pick_background);
+        }
+        if (sky_backdrop && !img.empty()) {
+            ImGui::SameLine();
+            if (ui::IconButtonRaw("##bgclear", Icon::Close)) {
+                _project.background_image.clear();
+                project_changed();
+            }
+        }
+        // The colour, in the colour backdrop only: an image backdrop says
+        // nothing about it, and the line below already says what shows.
+        if (!sky_backdrop) {
+            ImGui::SameLine();
+            if (ui::ColorEdit3Raw("##bg", _project.background, ImGuiColorEditFlags_NoInputs))
+                project_changed();
+        }
+    }
+    {
+        // One line either way: the panorama or why it failed, the first
+        // model's sky, or the colour and its value.
+        std::string line;
+        if (sky_backdrop && !img.empty()) {
+            line = img_error.empty() ? img : img_error;
+        } else if (sky_backdrop) {
+            line = !_sky_line.empty() ? _sky_line : std::string(msg::background_sky_missing.get());
+        } else {
+            const float* c = _project.background;
+            const int r = (int)std::lround(std::clamp(c[0], 0.0f, 1.0f) * 255.0f);
+            const int g = (int)std::lround(std::clamp(c[1], 0.0f, 1.0f) * 255.0f);
+            const int b = (int)std::lround(std::clamp(c[2], 0.0f, 1.0f) * 255.0f);
+            char hex[8];
+            std::snprintf(hex, sizeof hex, "#%02X%02X%02X", r, g, b);
+            line = format(msg::background_colour_info, {r, g, b, std::string(hex)});
+        }
+        if (!img_error.empty()) ui::TextColoredWrappedRaw(kErr, line);
+        else ui::TextDisabledWrappedRaw(line);
+    }
+    // A panorama is read with this scene's own up axis, so only where its
+    // middle column points is left to the user.
+    if (sky_backdrop && !img.empty() && img_error.empty()) {
+        float heading = _project.background_heading;
+        if (snap_slider("##bgheading", &heading, 0.0f, 360.0f, 45.0f, "%.0f\xc2\xb0")) {
+            _project.background_heading = heading;
+            project_changed();
+        }
+        ui::help_on_hover(msg::image_heading_help);
+    }
 
     // The models, and how each is drawn.
     ui::SeparatorText(msg::sec_models);
@@ -1003,13 +1149,22 @@ void RenderSession::draw_effects_section(float full) {
         const Msg& kind = s.view.kind == SourceView::Points ? msg::model_points
                           : s.view.kind == SourceView::Mesh ? msg::model_mesh
                                                             : msg::model_splats;
-        ui::TextRaw(format(msg::model_line, {(long long)(i + 1), kind.get(), s.name}));
-        if (ImGui::IsItemHovered()) ui::SetTooltipRaw(s.path);
-        // Shown in the viewport, edited there, or closed.
+        // The buttons keep their width; a long name is elided to sit beside
+        // them, and the whole one is in the tooltip.
         const ImGuiStyle& gst = ImGui::GetStyle();
-        auto bw = [&](const Msg& m) { return ImGui::CalcTextSize(m.get()).x + 2.0f * gst.FramePadding.x; };
         const float xw = px(24.0f);
-        const float row = bw(msg::model_view) + bw(msg::model_edit) + xw + 2.0f * gst.ItemSpacing.x;
+        const float row = ui::IconTextButtonWidth(msg::model_view) +
+                          ui::IconTextButtonWidth(msg::model_edit) + xw +
+                          2.0f * gst.ItemSpacing.x;
+        const std::string line = format(msg::model_line, {(long long)(i + 1), kind.get(), s.name});
+        const std::string shown =
+            elide_middle(line, std::max(px(8.0f), full - row - gst.ItemSpacing.x));
+        ui::TextRaw(shown);
+        if (ImGui::IsItemHovered()) {
+            const std::string tip = shown == line ? s.path : line + "\n" + s.path;
+            ui::SetTooltipRaw(tip.c_str());
+        }
+        // Shown in the viewport, edited there, or closed.
         ImGui::SameLine(std::max(ImGui::GetCursorPosX(), full - row));
         ImGui::BeginDisabled(r == 0);
         if (ui::IconTextButton(msg::model_view, Icon::Eye)) view = i;
@@ -1101,10 +1256,12 @@ void RenderSession::draw_effects_section(float full) {
             if (s.view.sh_max > 0) {
                 int sh = y.sh_degree < 0 ? s.view.sh_max : y.sh_degree;
                 ImGui::SetNextItemWidth(w);
+                ::gui::form_label(spirula::i18n::msg::gui::viewport_sh_degree.get());
                 if (ui::SliderIntRaw("##sh", &sh, 0, s.view.sh_max, "SH %d")) {
                     y.sh_degree = sh == s.view.sh_max ? -1 : sh;
                     project_changed();
                 }
+                ui::help_on_hover(spirula::i18n::msg::gui::viewport_sh_degree_help);
             }
         }
         ImGui::Unindent();

@@ -32,6 +32,7 @@ const char* vram_category_name(VramCategory c) {
 const char* pool_slot_name(PoolSlot s) {
     switch (s) {
         case PoolSlot::Weights:        return "weights";
+        case PoolSlot::RepackedWeights: return "weights.repacked";
         case PoolSlot::RopeTable:      return "rope";
         case PoolSlot::PosEncTable:    return "posenc";
         case PoolSlot::PromptEncCache: return "prompt_enc_cache";
@@ -55,6 +56,7 @@ const char* pool_slot_name(PoolSlot s) {
 VramCategory pool_slot_category(PoolSlot s) {
     switch (s) {
         case PoolSlot::Weights:
+        case PoolSlot::RepackedWeights:
             return VramCategory::Weights;
         case PoolSlot::RopeTable:
         case PoolSlot::PosEncTable:
@@ -498,8 +500,7 @@ void Arena::release() {
 
 DevicePtr Arena::alloc(VkDeviceSize bytes) {
     if (bytes == 0) return null_fallback();
-    constexpr VkDeviceSize kAlign = 256;
-    VkDeviceSize off = (head_ + kAlign - 1) & ~(kAlign - 1);
+    VkDeviceSize off = alignedBytes(head_);
     if (off + bytes > cap_) {
         NN_CHECK(head_ == 0,
                    "arena '%s' overflow: needs %llu bytes at offset %llu but has "

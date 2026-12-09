@@ -207,12 +207,24 @@ struct Fade {
     double seconds = 1.0;
 };
 
+// What sits behind the models: the sky each was trained with (what
+// `background.webp` beside it shows), or a flat colour. With Sky, a panorama
+// named in `background_image` replaces the skies, upright in the world.
+enum class Backdrop { Sky = 0, Colour };
+constexpr int kNumBackdrops = 2;
+
 struct RenderProject {
     std::vector<Keyframe> keys;         // kept sorted by time
     Output output;
     Motion motion;
     Fade fade_in, fade_out;
     float background[3] = {0, 0, 0};
+    int backdrop = (int)Backdrop::Sky;
+    std::string background_image;       // equirectangular; empty: the models' skies
+    // The panorama's own axis convention: 0 is +Y up, what a Spirula sky image
+    // (background.webp) is written in; 1 is +Z up, an ordinary lat-long.
+    // `heading` turns either about its pole, for a sun that points elsewhere.
+    float background_heading = 0.0f;    // degrees
     // Which way is up, for an aimed key: +Z of the frame the model was
     // opened in, as the viewport shows it.
     double up[3] = {0, 0, 1};
